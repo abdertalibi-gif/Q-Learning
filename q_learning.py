@@ -3,22 +3,90 @@ Module q_learning.py
 Implémente l'algorithme Q-learning pour l'apprentissage du chemin optimal
 sur la grille 10x10 (100 états, 4 actions par état).
 
-Formule utilisée par défaut (issue du support de cours QLearning.pdf) :
-    Q(state, action) = R(state, action) + Gamma * Max[Q(next_state, all_actions)]
+Équation de Bellman standard implémentée :
+    Q(s, a) <- Q(s, a) + alpha * [R(s, a) + gamma * max_a' Q(s', a') - Q(s, a)]
 
-Une variante optionnelle avec taux d'apprentissage alpha est disponible si
-alpha est fourni (alpha != None), mais désactivée par défaut afin de respecter
-strictement la formule simplifiée du cours.
+Lorsque l'état suivant s' est l'état terminal G, la valeur future est nulle :
+    max_a' Q(G, a') = 0
 """
 
+from dataclasses import dataclass
 import random
-from typing import List, Optional, Tuple
+import time
+from typing import Dict, List, Optional, Set, Tuple
 
 from environment import ACTIONS, GridEnvironment, Position
 
 
+@dataclass
+class EpisodeMetrics:
+    """Enregistrement réel des métriques d'un épisode d'entraînement."""
+
+    episode: int
+    reward: float
+    avg_reward: float
+    success_rate: float
+    epsilon: float
+    steps: int
+    reached_goal: bool
+    strawberries_collected: int
+    bonus_reward: float
+    max_q_delta: float
+    duration_ms: float
+
+
+@dataclass
+class JourneyStepRecord:
+    """Trace détaillée d'un mouvement du robot avec valeurs Q et justification."""
+
+    step_number: int
+    from_pos: Position
+    to_pos: Position
+    action: str
+    valid_actions: List[str]
+    action_q_values: Dict[str, float]
+    best_predicted_action: Optional[str]
+    decision_type: str
+    immediate_reward: float
+    cumulative_reward: float
+    strawberry_collected: bool
+    is_goal_reached: bool
+
+
+def infer_action_between(from_pos: Position, to_pos: Position) -> Optional[str]:
+    dx = to_pos[0] - from_pos[0]
+    dy = to_pos[1] - from_pos[1]
+    mapping = {(-1, 0): "H", (1, 0): "B", (0, -1): "G", (0, 1): "D"}
+    return mapping.get((dx, dy))
+
+
+def compute_shortest_valid_path(env: GridEnvironment) -> Tuple[List[Position], bool]:
+    """Calcule un plus court chemin valide par BFS pour vérifier l'optimalité."""
+    visited = {env.start}
+    parent: Dict[Position, Position] = {}
+    queue: List[Position] = [env.start]
+
+    while queue:
+        current = queue.pop(0)
+        if env.is_goal(current):
+            path: List[Position] = [current]
+            while current in parent:
+                current = parent[current]
+                path.insert(0, current)
+            return path, True
+
+        for action in env.get_valid_actions(current):
+            nxt = env.get_next_position(current, action)
+            if nxt not in visited:
+                visited.add(nxt)
+                parent[nxt] = current
+                queue.append(nxt)
+
+    return [env.start], False
+
+
 class QLearningAgent:
-    """Agent Q-learning avec Q-table 100x4 et stratégie d'exploration epsilon-greedy."""
+    """Agent Q-learning avec Q-table 100x4, taux alpha, graine reproductible et métriques réelles."""
 
     def __init__(
         self,
@@ -29,9 +97,24 @@ class QLearningAgent:
         epsilon_decay: float = 0.99,
         num_episodes: int = 300,
         max_steps_per_episode: int = 200,
-        alpha: Optional[float] = None,
+        alpha: float = 0.7,
+        seed: Optional[int] = None,
     ) -> None:
+        if not (0.0 < alpha <= 1.0):
+            raise ValueError("Le taux d'apprentissage alpha doit être dans ]0, 1].")
+        if not (0.0 <= gamma <= 1.0):
+            raise ValueError("Le facteur d'actualisation gamma doit être dans [0, 1].")
+        if not (0.0 <= epsilon <= 1.0):
+            raise ValueError("Epsilon initial doit être dans [0, 1].")
+        if not (0.0 <= epsilon_min <= 1.0):
+            raise ValueError("Epsilon minimal doit être dans [0, 1].")
+        if not (0.0 < epsilon_decay <= 1.0):
+            raise ValueError("Epsilon decay doit être dans ]0, 1].")
+        if num_episodes < 1:
+            raise ValueError("Le nombre d'épisodes doit être au moins 1.")
+
         self.env = env
+        self.alpha = alpha
         self.gamma = gamma
         self.initial_epsilon = epsilon
         self.epsilon = epsilon
@@ -39,8 +122,8 @@ class QLearningAgent:
         self.epsilon_decay = epsilon_decay
         self.num_episodes = num_episodes
         self.max_steps_per_episode = max_steps_per_episode
-        # Si alpha est None, on applique la formule exacte du support QLearning.pdf
-        self.alpha = alpha
+        self.seed = seed
+        self.rng = random.Random(seed)
 
         self.num_states = self.env.size * self.env.size  # 100 états
         self.num_actions = len(ACTIONS)                  # 4 actions (H, B, G, D)
@@ -51,13 +134,41 @@ class QLearningAgent:
         self.last_episode_steps = 0
         self.last_episode_reward = 0.0
         self.last_episode_reached_goal = False
+        self.last_episode_bonus_reward = 0.0
+        self.last_episode_strawberries = 0
         self.successful_episodes = 0
+        self.total_reward_sum = 0.0
+        self.training_duration_ms = 0.0
         self.training_finished = False
+        self.last_visited_cells: Set[Position] = set()
+        self.visit_counts: List[int] = []
+        self.episode_history: List[EpisodeMetrics] = []
+        self.q_snapshots: Dict[int, List[List[float]]] = {}
 
         self.reset()
 
-    def reset(self) -> None:
-        """Réinitialise la Q-table à zéro et remet les compteurs d'entraînement à zéro."""
+    @property
+    def failed_episodes(self) -> int:
+        return self.current_episode - self.successful_episodes
+
+    @property
+    def success_rate(self) -> float:
+        if self.current_episode == 0:
+            return 0.0
+        return (self.successful_episodes / self.current_episode) * 100.0
+
+    @property
+    def average_reward(self) -> float:
+        if self.current_episode == 0:
+            return 0.0
+        return self.total_reward_sum / self.current_episode
+
+    def reset(self, seed: Optional[int] = None) -> None:
+        """Réinitialise la Q-table, le générateur aléatoire (si seed) et toutes les métriques."""
+        if seed is not None:
+            self.seed = seed
+        self.rng = random.Random(self.seed)
+
         self.q_table = [
             [0.0 for _ in range(self.num_actions)] for _ in range(self.num_states)
         ]
@@ -66,15 +177,74 @@ class QLearningAgent:
         self.last_episode_steps = 0
         self.last_episode_reward = 0.0
         self.last_episode_reached_goal = False
+        self.last_episode_bonus_reward = 0.0
+        self.last_episode_strawberries = 0
         self.successful_episodes = 0
+        self.total_reward_sum = 0.0
+        self.training_duration_ms = 0.0
         self.training_finished = False
+        self.visit_counts = [0 for _ in range(self.num_states)]
+        self.episode_history = []
+        self.q_snapshots = {}
         self.env.reset()
+        self.last_visited_cells = set(self.env.visited_cells)
 
     def get_q_value(self, state: Position, action: str) -> float:
         """Retourne la valeur Q(state, action) depuis la Q-table."""
         state_idx = self.env.state_to_index(state)
         action_idx = ACTIONS.index(action)
         return self.q_table[state_idx][action_idx]
+
+    def get_cell_policy(self, state: Position) -> Dict[str, object]:
+        """
+        Retourne la politique et les valeurs Q d'une cellule sans inventer
+        de direction pour les états non encore entraînés (toutes valeurs à 0).
+        """
+        if self.env.is_obstacle(state) or self.env.is_goal(state):
+            return {
+                "best_action": None,
+                "max_q": 0.0,
+                "has_learned": False,
+                "action_values": {},
+            }
+
+        valid_actions = self.env.get_valid_actions(state)
+        if not valid_actions:
+            return {
+                "best_action": None,
+                "max_q": 0.0,
+                "has_learned": False,
+                "action_values": {},
+            }
+
+        action_values: Dict[str, float] = {}
+        best_action: Optional[str] = None
+        max_q = float("-inf")
+        has_nonzero = False
+
+        for action in valid_actions:
+            val = self.get_q_value(state, action)
+            action_values[action] = val
+            if val != 0.0:
+                has_nonzero = True
+            if val > max_q:
+                max_q = val
+                best_action = action
+
+        if not has_nonzero:
+            return {
+                "best_action": None,
+                "max_q": 0.0,
+                "has_learned": False,
+                "action_values": action_values,
+            }
+
+        return {
+            "best_action": best_action,
+            "max_q": max_q,
+            "has_learned": True,
+            "action_values": action_values,
+        }
 
     def choose_action(
         self, state: Position, valid_actions: List[str], greedy: bool = False
@@ -84,14 +254,12 @@ class QLearningAgent:
         - Si greedy=False : stratégie epsilon-greedy (exploration / exploitation).
         - Si greedy=True : choisit l'action ayant la plus grande valeur Q.
         """
-        if not greedy and random.random() < self.epsilon:
-            return random.choice(valid_actions)
+        if not greedy and self.rng.random() < self.epsilon:
+            return self.rng.choice(valid_actions)
 
         q_values = [self.get_q_value(state, action) for action in valid_actions]
         max_q = max(q_values)
 
-        # En cas d'égalité, on départage aléatoirement pendant l'entraînement
-        # ou en privilégiant l'action qui rapproche de l'objectif en mode glouton.
         best_actions = [
             action
             for action, q_val in zip(valid_actions, q_values)
@@ -104,19 +272,20 @@ class QLearningAgent:
                     self.env.get_next_position(state, a)
                 ),
             )
-        return random.choice(best_actions)
+        return self.rng.choice(best_actions)
 
     def update_q_value(
         self, state: Position, action: str, reward: float, next_state: Position
-    ) -> None:
+    ) -> float:
         """
-        Met à jour la Q-table selon la formule du cours :
-            Q(s, a) = R(s, a) + gamma * max(Q(s', a'))
+        Met à jour la Q-table selon l'équation standard de Bellman :
+            Q(s, a) <- Q(s, a) + alpha * [R + gamma * max(Q(s', a')) - Q(s, a)]
+        Retourne la variation absolue |ΔQ|.
         """
         state_idx = self.env.state_to_index(state)
         action_idx = ACTIONS.index(action)
 
-        # L'état objectif G(9,9) est terminal : aucune action future après l'arrivée
+        # L'état objectif G est terminal : aucune récompense future après l'arrivée
         if self.env.is_goal(next_state):
             max_next_q = 0.0
         else:
@@ -128,25 +297,25 @@ class QLearningAgent:
             else:
                 max_next_q = 0.0
 
+        old_q = self.q_table[state_idx][action_idx]
         target = reward + self.gamma * max_next_q
-
-        if self.alpha is None:
-            # Formule simplifiée présentée dans QLearning.pdf
-            self.q_table[state_idx][action_idx] = target
-        else:
-            # Formule standard optionnelle avec learning rate alpha
-            old_q = self.q_table[state_idx][action_idx]
-            self.q_table[state_idx][action_idx] = old_q + self.alpha * (target - old_q)
+        new_q = old_q + self.alpha * (target - old_q)
+        self.q_table[state_idx][action_idx] = new_q
+        return abs(new_q - old_q)
 
     def run_one_episode(self) -> Tuple[int, bool]:
         """
-        Exécute un épisode complet d'apprentissage depuis P(0, 0) jusqu'à P(9, 9)
+        Exécute un épisode complet d'apprentissage depuis env.start jusqu'à env.goal
         ou jusqu'à atteindre max_steps_per_episode.
         """
+        t0 = time.perf_counter()
         state = self.env.reset()
+        self.visit_counts[self.env.state_to_index(state)] += 1
+
         steps = 0
         total_reward = 0.0
         reached_goal = False
+        max_q_delta = 0.0
 
         for _ in range(self.max_steps_per_episode):
             valid_actions = self.env.get_valid_actions(state)
@@ -155,8 +324,11 @@ class QLearningAgent:
 
             action = self.choose_action(state, valid_actions, greedy=False)
             next_state, reward, done = self.env.step(action)
-            self.update_q_value(state, action, reward, next_state)
+            delta = self.update_q_value(state, action, reward, next_state)
+            if delta > max_q_delta:
+                max_q_delta = delta
 
+            self.visit_counts[self.env.state_to_index(next_state)] += 1
             state = next_state
             steps += 1
             total_reward += reward
@@ -165,19 +337,52 @@ class QLearningAgent:
                 reached_goal = True
                 break
 
+        elapsed_ms = (time.perf_counter() - t0) * 1000.0
+        self.training_duration_ms += elapsed_ms
+
         self.current_episode += 1
         self.last_episode_steps = steps
         self.last_episode_reward = total_reward
         self.last_episode_reached_goal = reached_goal
+        self.last_episode_bonus_reward = self.env.episode_bonus_reward
+        self.last_episode_strawberries = len(self.env.collected_strawberries)
+        self.last_visited_cells = set(self.env.visited_cells)
+        self.total_reward_sum += total_reward
         if reached_goal:
             self.successful_episodes += 1
 
-        # Ne pas effondrer epsilon avant que l'agent n'ait trouvé la destination plusieurs fois
+        # Enregistrer les métriques réelles de l'épisode
+        self.episode_history.append(
+            EpisodeMetrics(
+                episode=self.current_episode,
+                reward=total_reward,
+                avg_reward=self.average_reward,
+                success_rate=self.success_rate,
+                epsilon=self.epsilon,
+                steps=steps,
+                reached_goal=reached_goal,
+                strawberries_collected=self.last_episode_strawberries,
+                bonus_reward=self.last_episode_bonus_reward,
+                max_q_delta=max_q_delta,
+                duration_ms=elapsed_ms,
+            )
+        )
+
+        # Conserver des instantanés clés pour visualiser l'évolution de la Q-table
+        if (
+            self.current_episode == 1
+            or self.current_episode % 25 == 0
+            or self.current_episode == self.num_episodes
+        ):
+            self.q_snapshots[self.current_episode] = [
+                list(row) for row in self.q_table
+            ]
+
+        # Décroissance d'epsilon après stabilisation initiale des premières réussites
         if reached_goal or self.successful_episodes >= 3:
             self.epsilon = max(self.epsilon_min, self.epsilon * self.epsilon_decay)
 
         # Condition d'arrêt cohérente : au moins num_episodes ET un chemin valide appris
-        # (avec plafond de sécurité si la grille est exceptionnellement complexe).
         if self.current_episode >= self.num_episodes:
             if not self.env.is_goal_reachable():
                 self.training_finished = True
@@ -197,24 +402,18 @@ class QLearningAgent:
 
     def extract_learned_path(self) -> Tuple[List[Position], bool, str]:
         """
-        Extrait un chemin valide sans boucle depuis P(0, 0) jusqu'à P(9, 9) à partir
-        de la Q-table apprise.
-
-        Stratégie :
-            - N'utilise que des transitions apprises (Q(s, a) > 0) valides et sans obstacle.
-            - Privilégie à chaque étape l'action de plus forte valeur Q menant à un état
-              non encore visité (départage des égalités par distance à l'objectif).
-            - Revient en arrière (backtracking) si une branche apprise mène à un cul-de-sac
-              d'états déjà visités, évitant ainsi les cycles dans la Q-table.
+        Extrait un chemin valide sans boucle depuis env.start jusqu'à env.goal
+        à partir de la Q-table apprise.
 
         Retourne : (chemin, est_valide, message)
         """
         start = self.env.start
+        goal = self.env.goal
         if not self.env.is_goal_reachable():
             return (
                 [start],
                 False,
-                "Destination inaccessible depuis P(0,0).",
+                f"Destination P{goal} inaccessible depuis P{start}.",
             )
 
         start_actions = self.env.get_valid_actions(start)
@@ -292,3 +491,77 @@ class QLearningAgent:
             False,
             "Aucun chemin sans boucle vers l'objectif n'a encore convergé dans la Q-table.",
         )
+
+    def record_learned_journey(self) -> Tuple[List[JourneyStepRecord], bool, float]:
+        """
+        Enregistre la trajectoire complète pas à pas depuis la Q-table apprise
+        sur un environnement isolé sans jamais modifier la Q-table.
+        """
+        path, is_valid, _ = self.extract_learned_path()
+        if not is_valid or len(path) < 2:
+            return [], False, 0.0
+
+        sim_env = GridEnvironment(
+            size=self.env.size,
+            start=self.env.start,
+            goal=self.env.goal,
+            obstacles=list(self.env.obstacles),
+            goal_reward=self.env.goal_reward,
+            strawberries=list(self.env.strawberries),
+            strawberry_reward=self.env.strawberry_reward,
+            strawberries_enabled=self.env.strawberries_enabled,
+        )
+        sim_env.reset()
+
+        records: List[JourneyStepRecord] = []
+        cumulative_reward = 0.0
+
+        for idx in range(1, len(path)):
+            from_pos = path[idx - 1]
+            to_pos = path[idx]
+            action = infer_action_between(from_pos, to_pos)
+            if action is None:
+                return records, False, cumulative_reward
+
+            policy = self.get_cell_policy(from_pos)
+            valid_actions = sim_env.get_valid_actions(from_pos)
+            action_q_values = dict(policy["action_values"])  # type: ignore[arg-type]
+            best_action = policy["best_action"]
+
+            if not policy["has_learned"] or best_action is None:
+                decision_type = "exploration"
+            else:
+                max_q = float(policy["max_q"])  # type: ignore[arg-type]
+                tied = [a for a in valid_actions if abs(action_q_values.get(a, 0.0) - max_q) < 1e-9]
+                if action != best_action and abs(action_q_values.get(action, 0.0) - max_q) > 1e-9:
+                    decision_type = "exploration"
+                elif len(tied) > 1:
+                    decision_type = "tie-break"
+                else:
+                    decision_type = "exploitation"
+
+            sim_env.robot_pos = from_pos
+            prev_sb_count = len(sim_env.collected_strawberries)
+            _, reward, done = sim_env.step(action)
+            collected = len(sim_env.collected_strawberries) > prev_sb_count
+            cumulative_reward += reward
+
+            records.append(
+                JourneyStepRecord(
+                    step_number=idx,
+                    from_pos=from_pos,
+                    to_pos=to_pos,
+                    action=action,
+                    valid_actions=valid_actions,
+                    action_q_values=action_q_values,
+                    best_predicted_action=str(best_action) if best_action else None,
+                    decision_type=decision_type,
+                    immediate_reward=reward,
+                    cumulative_reward=cumulative_reward,
+                    strawberry_collected=collected,
+                    is_goal_reached=done,
+                )
+            )
+
+        return records, True, cumulative_reward
+
