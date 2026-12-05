@@ -1,0 +1,8 @@
+{
+  "name": "GridPath Q-Learning",
+  "description": "Clean responsive landing page and interactive 10x10 grid Q-learning path planning simulation.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

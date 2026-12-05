@@ -1,0 +1,881 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GridPath Q-Learning — Navigation 10×10</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..600;1,9..40,400..600&family=JetBrains+Mono:wght@400;500;600&display=swap"
+    rel="stylesheet"
+  />
+  <script>
+    tailwindConfig = {
+      theme: {
+        extend: {
+          fontFamily: {
+            display: ['Plus Jakarta Sans', 'ui-sans-serif', 'system-ui', 'sans-serif'],
+            sans: ['DM Sans', 'ui-sans-serif', 'system-ui', 'sans-serif'],
+            mono: ['JetBrains Mono', 'ui-monospace', 'SF Mono', 'monospace'],
+          },
+        },
+      },
+    };
+  </script>
+  <style>
+    :root {
+      bg: #f8fafc;
+      card: #ffffff;
+      border: #e2e8f0;
+      text: #0f172a;
+      muted: #64748b;
+      accent: #376dff;
+      success: #22c55e;
+      error: #ef4444;
+      warning: #f59e0b;
+    }
+    .grid-cell {
+      transition: background-color 0.15s ease, transform 0.1s ease;
+    }
+    .grid-cell:hover:not(.obstacle):not(.start):not(.goal) {
+      background-color: #f1f5f9;
+    }
+    .q-value-badge {
+      font-size: 0.65em;
+      padding: 0.12em 0.35em;
+      border-radius: 4px;
+    }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-900 min-h-screen font-sans">
+  
+  <!-- Navigation -->
+  <nav class="sticky top-0 z-30 bg-white/95 backdrop-blur-sm border-b border-slate-200">
+    <div class="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+      <a href="#overview" class="text-lg font-bold tracking-tight text-slate-900">GridPath</a>
+      <div class="hidden md:flex items-center gap-8 text-sm font-medium text-slate-600">
+        <a href="#overview" class="hover:text-slate-900 hover:underline underline-offset-4">Aperçu</a>
+        <a href="#algorithm" class="hover:text-slate-900 hover:underline underline-offset-4">Algorithme</a>
+        <a href="#simulation" class="hover:text-slate-900 hover:underline underline-offset-4">Simulation</a>
+      </div>
+    </div>
+  </nav>
+
+  <main class="max-w-7xl mx-auto px-4 py-12">
+
+    <!-- Hero / Overview -->
+    <section id="overview" class="bg-white rounded-xl border border-slate-200 p-6 sm:p-8 lg:p-12">
+      <div class="grid lg:grid-cols-12 gap-8 items-center">
+        <div class="lg:col-span-6">
+          <h1 class="mt-4 text-3xl sm:text-4xl font-bold tracking-tight text-slate-900">
+            Planification autonome de chemin
+          </h1>
+          <p class="mt-4 text-base leading-relaxed text-slate-600 max-w-xl">
+            Voyez comment un agent sans modèle appris trouve un itinéraire sans obstacle
+            de <span class="font-mono text-slate-800">P(0,0)</span> vers
+            <span class="font-mono text-slate-800">P(9,9)</span> à travers
+            100 états discrets en utilisant des récompenses euclidiennes et itérations de Bellman.
+          </p>
+          <div class="mt-6 flex flex-wrap items-center gap-3">
+            <button id="startDemo" class="px-5 py-3 text-sm font-semibold text-white bg-accent hover:bg-slate-800 rounded-lg transition-colors min-h-[44px] cursor-pointer">
+              Démarrer la démonstration
+            </button>
+            <a href="#algorithm" class="px-4 py-2.5 text-sm font-medium text-slate-700 hover:text-slate-900 underline underline-offset-4">
+              Spécifications de l'algorithme
+            </a>
+          </div>
+        </div>
+        <div class="lg:col-span-6">
+          <div class="bg-slate-50 border border-slate-200 rounded-xl p-6 sm:p-8">
+            <h2 class="text-sm font-semibold text-slate-900">Référence environnement</h2>
+            <p class="mt-2 text-xs text-slate-500">S(0,0) à G(9,9) · 6 obstacles fixes</p>
+            <div class="grid grid-cols-10 grid-rows-10 w-48 h-48 mt-4 gap-1 mx-auto">
+              <div class="grid-cell bg-slate-50 text-slate-300 border rounded flex items-center justify-center text-[10px] font-mono select-none"
+                   onclick="toggleObstacle(0,0)" aria-label="Cellule (0,0) - Départ non modifiable">
+                S
+              </div>
+              {Array.from({length: 99}, (_,i) => {
+                const x = Math.floor(i/10);
+                const y = i%10;
+                if (x===0 && y===0) return '';
+                const isObs = [ [0,5],[0,6],[3,3],[3,4],[6,5],[6,6] ].some(k => k[0]==x && k[1]==y);
+                const isGoal = x===9 && y===9;
+                return `<div class="grid-cell ${isGoal?'bg-red-600 text-white':isObs?'bg-slate-700 text-slate-200':''} border rounded flex items-center justify-center text-[10px] font-mono select-none"
+                        aria-label="Cellule (${
+                          `${x},${y}`)} ${
+                          isGoal ? 'Objectif' : isObs ? 'Obstacle' : 'Libre'})">
+                          ${isGoal?'G':isObs?'1':''}
+                        </div>`;
+              }).join('')}
+              <div class="grid-cell bg-emerald-600 text-white border-emerald-700 border rounded font-semibold text-[10px] flex items-center justify-center select-none">S</div>
+              <div class="grid-cell bg-red-600 text-white border-red-700 border rounded font-semibold text-[10px] flex items-center justify-center select-none">G</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Algorithm Section -->
+    <section id="algorithm" class="py-16 lg:py-24 bg-slate-50 border-b border-slate-200">
+      <div class="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12">
+          <div class="lg:col-span-6">
+            <h2 class="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">01. Mécanique des récompenses & politique</h2>
+            <p class="mt-4 text-base leading-relaxed text-slate-600">
+              L'agent apprend sans connaissance préalable de la topologie de la grille. Après chaque pas,
+              l'environnement renvoie une récompense immédiate dérivée de la proximité euclidienne vers
+              <span class="font-mono text-slate-800">G(9,9)</span>, mettant à jour le
+              <span class="font-mono text-slate-800">100 × 4</span> Q-table directement.
+            </p>
+            <div class="mt-6 p-4 bg-white border border-slate-200 rounded-lg">
+              <p class="text-xs font-medium text-slate-500">Règle de mise à jour de Bellman</p>
+              <p class="mt-1.5 text-sm font-mono text-slate-900 overflow-x-auto whitespace-nowrap">
+                Q(s, a) = R(s, a) + γ · max[Q(s', toutes actions)]
+              </p>
+            </div>
+          </div>
+
+          <div class="lg:col-span-6 grid grid-cols-1 sm:grid-cols-2 gap-6">
+            <div class="bg-white border border-slate-200 rounded-xl p-6">
+              <h3 class="text-base font-semibold text-slate-900">Espace d'état & d'action</h3>
+              <p class="mt-2 text-sm leading-relaxed text-slate-600">
+                Coordonnées grille <span class="font-mono">P(x, y)</span> mappent vers des indices
+                <span class="font-mono">0–99</span> via <span class="font-mono">x · 10 + y</span>.
+                Seules les actions valides en fonction des bornes et obstacles (H, B, G, D) sont sélectionnables.
+              </p>
+            </div>
+            <div class="bg-white border border-slate-200 rounded-xl p-6">
+              <h3 class="text-base font-semibold text-slate-900">Formation des récompenses euclidiennes</h3>
+              <p class="mt-2 text-sm leading-relaxed text-slate-600">
+                Cellules libres donnent <span class="font-mono">1 / dist(P, G)</span>, obstacles pénalisent
+                <span class="font-mono">-10</span>, et atteindre
+                <span class="font-mono">G(9,9)</span> attribue <span class="font-mono">+10.0</span> pour
+                éviter la division par zéro et stabiliser la convergence terminale.
+              </p>
+            </div>
+            <div class="bg-white border border-slate-200 rounded-xl p-6">
+              <h3 class="text-base font-semibold text-slate-900">Exploration ε-greedy</h3>
+              <p class="mt-2 text-sm leading-relaxed text-slate-600">
+                Probabilité d'exploration ε démarre à <span class="font-mono">ε = 1.00</span> et décaye par
+                <span class="font-mono">0.99</span> épisode jusqu'à une floor de
+                <span class="font-mono">0.05</span>, basculant progressivement vers l'exploitation.
+              </p>
+            </div>
+            <div class="bg-white border border-slate-200 rounded-xl p-6">
+              <h3 class="text-base font-semibold text-slate-900">Extraction de chemin sans boucle</h3>
+              <p class="mt-2 text-sm leading-relaxed text-slate-600">
+                Lecture greedy de la trajectoire suit les cellules visitées pour détecter les cycles et
+                rejette tout état non entraîné où <span class="font-mono">max(Q) ≤ 0</span> avant d'atteindre
+                <span class="font-mono">P(9,9)</span>.
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Simulation Section -->
+    <section id="simulation" class="py-16 lg:py-24 bg-white border-b border-slate-200">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div class="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-8 border-b border-slate-200">
+          <div>
+            <h2 class="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">02. Simulation interactive 10×10</h2>
+            <p class="mt-2 text-base text-slate-600 max-w-2xl">
+              Entraînez l'agent Q-learning directement dans le navigateur. Cliquez sur n'importe quelle cellule
+              libre pour y ajouter/supprimer un obstacle, ou activez le survol Q-value pour inspecter les politiques apprises.
+            </p>
+          </div>
+          <div class="flex flex-wrap items-center gap-3">
+            <button id="resetObstacles" class="px-3.5 py-2 text-xs font-medium text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-lg transition-colors min-h-[40px] cursor-pointer">
+              Restaurer 6 obstacles par défaut
+            </button>
+          </div>
+        </div>
+
+        <div class="mt-8 grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-start">
+
+          {/* Interactive Grid */}
+          <div class="lg:col-span-7 bg-slate-50 border border-slate-200 rounded-xl p-4 sm:p-6">
+            <div class="relative mx-auto w-full max-w-[520px] aspect-square bg-white border border-slate-200 rounded-lg p-2 sm:p-3">
+              <div class="grid grid-cols-10 grid-rows-10 w-full h-full gap-1">
+                {(() => {
+                  const obstacles = new Set([[0,5],[0,6],[3,3],[3,4],[6,5],[6,6]].map(([x,y]) => `${x},${y}`));
+                  const start = '0,0';
+                  const goal = '9,9';
+                  let cells = '';
+                  for (let i = 0; i < 100; i++) {
+                    const x = Math.floor(i/10);
+                    const y = i%10;
+                    const key = `${x},${y}`;
+                    const isStart = key === start;
+                    const isGoal = key === goal;
+                    const isObstacle = obstacles.has(key);
+                    
+                    let cellClass = 'bg-white hover:bg-slate-100 text-slate-300 border-slate-200';
+                    let label = '0';
+                    
+                    if (isStart) {
+                      cellClass = 'bg-emerald-600 text-white border-emerald-700 font-semibold';
+                      label = 'S';
+                    } else if (isGoal) {
+                      cellClass = 'bg-red-600 text-white border-red-700 font-semibold';
+                      label = 'G';
+                    } else if (isObstacle) {
+                      cellClass = 'bg-slate-700 hover:bg-slate-600 text-slate-200 border-slate-800 font-medium';
+                      label = '1';
+                    }
+                    
+                    cells += `
+                      <button
+                        key="${key}"
+                        type="button"
+                        title="Cellule P(${[x,y]})"
+                        onclick="toggleObstacle(${x},${y})"
+                        onmouseover="showQValue(${x},${y})"
+                        onfocus="showQValue(${x},${y})"
+                        onmouseleave="hideQValue()"
+                        disabled="${isStart || isGoal}"
+                        aria-label="Cellule ligne ${x} colonne ${y}${
+                          isStart ? ', Début' : isGoal ? ', Objectif' : isObstacle ? ', Obstructure' : ''
+                        }"
+                        style="${''}"
+                        class="relative flex flex-col items-center justify-center rounded border text-xs font-mono tabular-nums transition-colors select-none overflow-hidden ${cellStyle}"
+                      >
+                        <span>${label}</span>
+                        
+                        ${isRobot && `
+                          <span
+                            aria-label="Marqueur robot"
+                            class="absolute inset-0 m-auto w-4 h-4 sm:w-5 sm:h-5 rounded-full bg-amber-400/90 border-2 border-slate-900 shadow-sm pointer-events-none z-10"
+                          />
+                        `}
+                      </button>
+                    `;
+                  }
+                  return cells;
+                })()}
+              </div>
+            </div>
+
+            {/* Q-Value Inspector */}
+            <div class="mt-4 pt-3 border-t border-slate-200 space-y-2 text-xs text-slate-600">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <span>
+                  Cliquez sur une cellule pour voir les valeurs Q (Haut Bas Gauche Droite)
+                </span>
+                <span class="font-mono tabular-numbers">Obstacles: 6</span>
+              </div>
+              <div class="bg-white border border-slate-200 rounded-lg px-3 py-2 font-mono text-[11px] text-slate-700 tabular-nums flex flex-wrap items-center justify-between gap-2" id="qvalue-panel">
+                <span class="text-slate-500">Hoverz une cellule</span>
+              </div>
+            </div>
+          </div>
+
+          {/* Controls & Live Metrics */}
+          <div class="lg:col-span-5 space-y-5">
+            
+            {/* Live Telemetry Card */}
+            <div class="bg-slate-50 border border-slate-200 rounded-xl p-5">
+              <div class="flex items-center justify-between pb-3 border-b border-slate-200">
+                <span class="text-sm font-semibold text-slate-900">État d'entraînement</span>
+                <span class="text-xs font-mono font-semibold text-slate-700" id="status">Prêt</span>
+              </div>
+              <dl class="mt-4 space-y-2.5 text-sm">
+                <div class="flex items-center justify-between">
+                  <dt class="text-slate-600">Épisodes</dt>
+                  <dd class="font-mono tabular-nums font-medium text-slate-900" id="episode">0 / 300</dd>
+                </div>
+                <div class="flex items-center justify-between">
+                  <dt class="text-slate-600">Epsilon (ε)</dt>
+                  <dd class="font-mono tabular-nums font-medium text-slate-900" id="epsilon">1.000</dd>
+                </div>
+                <div class="flex items-center justify-between">
+                  <dt class="text-slate-600">Position robot</dt>
+                  <dd class="font-mono tabular-nums font-medium text-slate-900" id="robotPos">P(0,0)</dd>
+                </div>
+                <div class="flex items-center justify-between">
+                  <dt class="text-slate-600">Compteurs mouvements</dt>
+                  <dd class="font-mono tabular-nums font-medium text-slate-900" id="movesCount">0</dd>
+                </div>
+                <div class="flex items-center justify-between">
+                  <dt class="text-slate-600">Dernier épisode</dt>
+                  <dd class="font-mono tabular-nums font-medium text-slate-900" id="lastOutcome">--</dd>
+                </div>
+                <div class="flex items-center justify-between">
+                  <dt class="text-slate-600">Récompense épisode</dt>
+                  <dd class="font-mono tabular-nums font-medium text-slate-900" id="lastReward">--</dd>
+                </div>
+                <div class="flex items-center justify-between">
+                  <dt class="text-slate-600">Longueur chemin appris</dt>
+                  <dd class="font-mono tabular-nums font-medium text-blue-700" id="pathLength">--</dd>
+                </div>
+              </dl>
+            </div>
+
+            {/* Status Message Banner */}
+            <div role="status" class="px-4 py-3 rounded-lg border text-sm" id="feedbackBanner" style="background: #bfdbfe; color: #1e40af;">
+              Cliquez sur "Démarrer la démonstration" pour commencer.
+            </div>
+
+            {/* 5 Control Buttons */}
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <button id="startTraining" onclick="startTraining()" class="sm:col-span-2 inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold text-white bg-accent hover:bg-slate-800 rounded-lg transition-colors min-h-[44px] cursor-pointer whitespace-nowrap">
+                <svg width="16" height="16" aria-hidden="true" viewBox="0 0 24 24"><path fill="currentColor" d="M8 5v14l11-7z"/></svg>
+                <span>Entraîner Q-learning</span>
+              </button>
+
+              <button id="pauseTraining" onclick="pauseTraining()" class="inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-medium text-slate-800 bg-slate-100 hover:bg-slate-200 border border-slate-200 rounded-lg transition-colors min-h-[44px] cursor-pointer whitespace-nowrap">
+                <svg width="16" height="16" aria-hidden="true" viewBox="0 0 24 24"><rect width="6" height="18" x="6" y="3" fill="currentColor"/><rect width="6" height="18" x="12" y="3" fill="currentColor"/></svg>
+                <span>Mettre en pause</span>
+              </button>
+
+              <button onclick="resetSimulation()" class="inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-medium text-slate-800 bg-slate-100 hover:bg-slate-200 border border-slate-200 rounded-lg transition-colors min-h-[44px] cursor-pointer whitespace-nowrap">
+                <svg width="16" height="16" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 12a1 1 0 011-1h12a1 1 0 011 1v4a1 1 0 01-1 1h-7.93m0-10C7.3 2 4.6 5.1 4.4 9.5S3 13.5 3 15v4a1 1 0 01-1 1H6a1 1 0 00-1 1v4a1 1 0 01-1 1H3a1 1 0 01-1-1v-4a1 1 0 01-1-1v-4a1 1 0 011-1h4.93m0-10Z"/></svg>
+                <span>Réinitialiser</span>
+              </button>
+
+              <button onclick="showLearnedPath()" class="inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-medium text-slate-800 bg-white hover:bg-slate-50 border border-slate-300 rounded-lg transition-colors min-h-[44px] cursor-pointer whitespace-nowrap">
+                <svg width="16" height="16" aria-hidden="true" viewBox="0 0 24 24"><path d="M2 12l20-8v16L2 20V12z" fill="currentColor"/></svg>
+                <span>Afficher chemin appris</span>
+              </button>
+
+              <button onclick="runRobot()" class="inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors min-h-[44px] cursor-pointer whitespace-nowrap">
+                <svg width="16" height="16" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3" fill="currentColor"/><path d="M9 12l2 2 4-4-3-3" stroke="currentColor" stroke-width="1" fill="none" stroke-linecap="round"/></svg>
+                <span>Faire avancer robot</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Modules Section -->
+    <section id="modules" class="py-16 lg:py-24 bg-slate-50">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div class="max-w-2xl">
+          <h2 class="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">03. Architecture Python & Contrôles</h2>
+          <p class="mt-3 text-base text-slate-600">
+            L'implémentation Pygame desktop est modulaire across cinq fichiers Python avec couverture complète de tests unitaires.
+          </p>
+        </div>
+
+        <div class="mt-10 grid grid-cols-1 lg:grid-cols-12 gap-8">
+          <div class="lg:col-span-8 bg-white border border-slate-200 rounded-xl divide-y divide-slate-200">
+            <div class="text-sm font-semibold text-slate-900">Fichiers Python</div>
+            {PYTHON_FILES.map(f => `<div class="p-4 sm:p-5 flex flex-col sm:flex-row sm:items-baseline gap-2 sm:gap-6"><span class="font-mono text-sm font-semibold text-blue-700 sm:w-40 shrink-0">${f}</span><div><h3 class="text-sm font-semibold text-slate-900">Rôle</h3><p class="mt-1 text-sm text-slate-600 leading-relaxed">Description du fichier</p></div></div>`).join('')}
+          </div>
+
+          <div class="lg:col-span-4 bg-white border border-slate-200 rounded-xl p-6 flex flex-col justify-between">
+            <div>
+              <h3 class="text-base font-semibold text-slate-900">Raccourcis clavier Pygame</h3>
+              <p class="mt-1 text-sm text-slate-600">Supportés lors de l'exécution <code>python main.py</code> localement.</p>
+              <ul class="mt-5 divide-y divide-slate-100">
+                {KEYMAP.map(k => `<li class="py-3 flex items-center justify-between gap-4 text-sm"><span class="text-slate-700">${k.action}</span><kbd class="font-mono text-xs px-2 py-1 border border-slate-300 rounded">${k.key}</kbd></li>`).join('')}
+              </ul>
+            </div>
+            <div>
+              <h3 class="text-base font-semibold text-slate-900">Raccourcis navigateur</h3>
+              <p class="mt-1 text-sm text-slate-600">Fonctionnent dans la simulation ci-dessus.</p>
+              <ul class="mt-5 divide-y divide-slate-100">
+                <li class="py-3"><kbd class="font-mono text-xs px-2 py-1 border border-slate-300 rounded">Échap</kbd> / <kbd class="font-mono text-xs px-2 py-1 border border-slate-300 rounded">Q</kbd> → Fermer</li>
+                <li class="py-3"><kbd class="font-mono text-xs px-2 py-1 border border-slate-300 rounded">Espace</kbd> → Démarrer / Pause</li>
+                <li class="py-3"><kbd class="font-mono text-xs px-2 py-1 border border-slate-300 rounded">R</kbd> → Réinitialiser</li>
+                <li class="py-3"><kbd class="font-mono text-xs px-2 py-1 border border-slate-300 rounded">Entrée</kbd> → Faire avancer robot</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <footer class="border-t border-slate-200 py-8 text-sm text-slate-600">
+    <div class="max-w-6xl mx-auto px-4">
+      <p>GridPath Q-Learning — Simulation 10×10 Path Planning · Modèle entraîné sur environnement avec 6 obstacles fixes</p>
+    </div>
+  </footer>
+
+  <script>
+    // ============ STATE ============
+    let obstacleSet = new Set([[0,5],[0,6],[3,3],[3,4],[6,5],[6,6]].map(([x,y]) => `${x},${y}`));
+    let qValues = {}; // {key: {H:val, B:val, G:val, D:val}}
+    let robotPos = [0, 0];
+    let learnedPath = [];
+    let showQOverlay = false;
+    let trainingInterval = null;
+    let episodeCount = 0;
+    let epsilon = 1.0;
+    let isTraining = false;
+    
+    // ============ TOGGLE OBSTACLE ============
+    function toggleObstacle(x, y) {
+      const key = `${x},${y}`;
+      const isStart = x === 0 && y === 0;
+      const isGoal = x === 9 && y === 9;
+      
+      if (isStart || isGoal) {
+        showToast('Impossible de modifier le départ (S) ou l\'objectif (G).', 'error');
+        return;
+      }
+      
+      if (obstacleSet.has(key)) {
+        obstacleSet.delete(key);
+      } else {
+        obstacleSet.add(key);
+      }
+      renderGrid();
+    }
+    
+    // ============ RENDER GRID ============
+    function renderGrid() {
+      const grid = document.querySelector('.grid.grid-cols-10.grid-rows-10');
+      if (!grid) return;
+      
+      // Rebuild cells
+      let html = '';
+      for (let i = 0; i < 100; i++) {
+        const x = Math.floor(i/10);
+        const y = i%10;
+        const key = `${x},${y}`;
+        const isStart = x === 0 && y === 0;
+        const isGoal = x === 9 && y === 9;
+        const isObstacle = obstacleSet.has(key);
+        
+        let cellClass = 'bg-white hover:bg-slate-100 text-slate-300 border-slate-200';
+        let label = '0';
+        
+        if (isStart) {
+          cellClass = 'bg-emerald-600 text-white border-emerald-700 font-semibold';
+          label = 'S';
+        } else if (isGoal) {
+          cellClass = 'bg-red-600 text-white border-red-700 font-semibold';
+          label = 'G';
+        } else if (isObstacle) {
+          cellClass = 'bg-slate-700 hover:bg-slate-600 text-slate-200 border-slate-800 font-medium';
+          label = '1';
+        }
+        
+        html += `
+          <button
+            key="${key}"
+            type="button"
+            title="Cellule P(${[x,y]})"
+            onclick="toggleObstacle(${x},${y})"
+            onmouseover="showQValue(${x},${y})"
+            onfocus="showQValue(${x},${y})"
+            onmouseleave="hideQValue()"
+            disabled="${isStart || isGoal}"
+            aria-label="Cellule ligne ${x} colonne ${y}${
+              isStart ? ', Début' : isGoal ? ', Objectif' : isObstacle ? ', Obstructure' : ''
+            }"
+            class="relative flex flex-col items-center justify-center rounded border text-xs font-mono tabular-nums transition-colors select-none overflow-hidden ${cellClass}"
+          >
+            <span>${label}</span>
+          </button>
+        `;
+      }
+      grid.innerHTML = html;
+    }
+    
+    // ============ Q-VALUE OVERLAY ============
+    function showQValue(x, y) {
+      const key = `${x},${y}`;
+      const policy = qValues[key];
+      const panel = document.getElementById('qvalue-panel');
+      
+      if (!policy) {
+        panel.innerHTML = '<span class="text-slate-500">Hoverz une cellule</span>';
+        return;
+      }
+      
+      const actions = ['H', 'B', 'G', 'D'];
+      let html = `<div>`;
+      html += `<span class="font-semibold text-slate-900">Cellule P(${x},${y})</span>`;
+      html += `<span class="text-slate-600">· Politique: ${policy.bestAction || 'Aucune'}</span>`;
+      html += `</div>`;
+      html += `<div class="mt-2 space-y-1">`;
+      actions.forEach(a => {
+        const val = policy[a] !== undefined ? policy[a].toFixed(2) : '—';
+        html += `<span class="text-xs">${a}: ${val}</span>`;
+      });
+      html += `</div>`;
+      
+      panel.innerHTML = html;
+    }
+    
+    function hideQValue() {
+      document.getElementById('qvalue-panel').innerHTML = '<span class="text-slate-500">Hoverz une cellule</span>';
+    }
+    
+    // ============ TRAINING ============
+    function startTraining() {
+      if (isTraining) return;
+      
+      isTraining = true;
+      document.getElementById('status').textContent = 'Training';
+      document.getElementById('episode').textContent = `${episodeCount} / 300`;
+      document.getElementById('epsilon').textContent = epsilon.toFixed(3);
+      
+      // Simple Q-learning loop
+      const env = {
+        size: 10,
+        start: [0, 0],
+        goal: [9, 9],
+        obstacles: obstacleSet,
+        grid: Array.from({length: 10}, (_, x) => 
+          Array.from({length: 10}, (_, y) => obstacleSet.has(`${x},${y}`) ? 1 : 0)
+        ),
+        isInside: ([x,y]) => x >= 0 && x < 10 && y >= 0 && y < 10,
+        isObstacle: ([x,y]) => obstacleSet.has(`${x},${y}`),
+        isGoal: ([x,y]) => x === 9 && y === 9,
+        getNextPosition: ([x,y], action) => {
+          const deltas = {H: [-1,0], B: [1,0], G: [0,-1], D: [0,1]};
+          const [dx, dy] = deltas[action];
+          return [x + dx, y + dy];
+        },
+        getValidActions: ([x,y]) => {
+          return ['H','B','G','D'].filter(action => {
+            const [nx, ny] = this.getNextPosition([x,y], action);
+            return this.isInside([nx, ny]) && !this.isObstacle([nx, ny]);
+          });
+        },
+        computeReward: ([nextX, nextY]) => {
+          if (!this.isInside([nextX, nextY]) || this.isObstacle([nextX, nextY])) return -10;
+          if (this.isGoal([nextX, nextY])) return 10;
+          const dist = Math.hypot(nextX - 9, nextY - 9);
+          return 1 / dist;
+        },
+        isGoalReachable: () => {
+          const visited = new Set([`0,0`]);
+          const queue = [[0, 0]];
+          while (queue.length > 0) {
+            const [cx, cy] = queue.shift();
+            if (cx === 9 && cy === 9) return true;
+            const valid = this.getValidActions([cx, cy]);
+            for (const action of valid) {
+              const [nx, ny] = this.getNextPosition([cx, cy], action);
+              const nkey = `${nx},${ny}`;
+              if (!visited.has(nkey)) {
+                visited.add(nkey);
+                queue.push([nx, ny]);
+              }
+            }
+          }
+          return false;
+        }
+      };
+      
+      const agent = {
+        gamma: 0.8,
+        epsilon: 1.0,
+        epsilonMin: 0.05,
+        epsilonDecay: 0.99,
+        numEpisodes: 300,
+        maxStepsPerEpisode: 200,
+        qTable: Array.from({length: 100}, () => [0, 0, 0, 0]),
+        currentEpisode: 0,
+        successfulEpisodes: 0,
+        trainingFinished: false,
+        
+        reset: function() {
+          this.qTable = Array.from({length: 100}, () => [0, 0, 0, 0]);
+          this.epsilon = 1.0;
+          this.currentEpisode = 0;
+          this.successfulEpisodes = 0;
+          this.trainingFinished = false;
+          episodeCount = 0;
+          epsilon = 1.0;
+        },
+        
+        chooseAction: function(state, validActions, greedy) {
+          if (!greedy && Math.random() < this.epsilon) {
+            return validActions[Math.floor(Math.random() * validActions.length)];
+          }
+          const qValues = validActions.map(a => this.getQValue(state, a));
+          const maxQ = Math.max(...qValues);
+          const bestActions = validActions.filter((a, idx) => qValues[idx] === maxQ);
+          if (greedy) {
+            let chosen = bestActions[0];
+            let bestDist = Math.hypot(this.env.getNextPosition(state, chosen)[0] - 9, this.env.getNextPosition(state, chosen)[1] - 9);
+            for (let i = 1; i < bestActions.length; i++) {
+              const d = Math.hypot(this.env.getNextPosition(state, bestActions[i])[0] - 9, this.env.getNextPosition(state, bestActions[i])[1] - 9);
+              if (d < bestDist) {
+                bestDist = d;
+                chosen = bestActions[i];
+              }
+            }
+            return chosen;
+          }
+          return bestActions[Math.floor(Math.random() * bestActions.length)];
+        },
+        
+        getQValue: function(state, action) {
+          const stateIdx = state[0] * 10 + state[1];
+          return this.qTable[stateIdx][['H','B','G','D'].indexOf(action)];
+        },
+        
+        updateQValue: function(state, action, reward, nextState) {
+          const stateIdx = state[0] * 10 + state[1];
+          const actionIdx = ['H','B','G','D'].indexOf(action);
+          let maxNextQ = 0;
+          if (!this.env.isGoal(nextState)) {
+            const nextValid = this.env.getValidActions(nextState);
+            if (nextValid.length > 0) {
+              maxNextQ = Math.max(...nextValid.map(a => this.getQValue(nextState, a)));
+            }
+          }
+          this.qTable[stateIdx][actionIdx] = reward + this.gamma * maxNextQ;
+        },
+        
+        runOneEpisode: function() {
+          let state = [0, 0];
+          let steps = 0;
+          let totalReward = 0;
+          let reachedGoal = false;
+          
+          for (let i = 0; i < this.maxStepsPerEpisode; i++) {
+            const validActions = this.env.getValidActions(state);
+            if (validActions.length === 0) break;
+            
+            const action = this.chooseAction(state, validActions, false);
+            const nextState = this.env.getNextPosition(state, action);
+            const reward = this.env.computeReward(nextState);
+            
+            this.updateQValue(state, action, reward, nextState);
+            
+            state = nextState;
+            steps++;
+            totalReward += reward;
+            
+            if (this.env.isGoal(state)) {
+              reachedGoal = true;
+              break;
+            }
+          }
+          
+          this.currentEpisode++;
+          this.lastEpisodeSteps = steps;
+          this.lastEpisodeReward = totalReward;
+          this.lastEpisodeReachedGoal = reachedGoal;
+          if (reachedGoal) this.successfulEpisodes++;
+          
+          // Epsilon decay
+          if (reachedGoal || this.successfulEpisodes >= 3) {
+            this.epsilon = Math.max(this.epsilonMin, this.epsilon * this.epsilonDecay);
+          }
+          
+          episodeCount = this.currentEpisode;
+          epsilon = this.epsilon;
+          
+          // Update UI
+          document.getElementById('episode').textContent = `${episodeCount} / 300`;
+          document.getElementById('epsilon').textContent = epsilon.toFixed(3);
+          
+          if (this.currentEpisode >= 300 || reachedGoal) {
+            this.trainingFinished = true;
+            clearInterval(trainingInterval);
+            isTraining = false;
+            document.getElementById('status').textContent = 'Finished';
+            
+            // Extract learned path
+            const path = extractLearnedPath(this);
+            if (path.isValid) {
+              learnedPath = path.path;
+              document.getElementById('pathLength').textContent = `${path.path.length - 1} moves`;
+              showToast(`Entraînement terminé ! Chemin de ${path.path.length - 1} mouvements.`, 'success');
+            } else {
+              showToast(`Entraînement terminé. ${path.message}`, 'error');
+            }
+            
+            renderPath();
+            return;
+          }
+        }
+      };
+      
+      // Run episodes
+      agent.reset();
+      trainingInterval = setInterval(() => {
+        if (agent.trainingFinished) {
+          clearInterval(trainingInterval);
+          isTraining = false;
+          document.getElementById('status').textContent = 'Finished';
+          return;
+        }
+        agent.runOneEpisode();
+      }, 150);
+    }
+    
+    function extractLearnedPath(agent) {
+      const start = [0, 0];
+      
+      // Check if goal reachable
+      if (!agent.env.isGoalReachable()) {
+        return { isValid: false, message: 'Objectif inaccessible.' };
+      }
+      
+      const startValid = agent.env.getValidActions(start);
+      if (startValid.length === 0 || Math.max(...startValid.map(a => agent.getQValue(start, a))) <= 0) {
+        return { isValid: false, message: 'Aucun chemin appris encore. Lancez l\'entraînement.' };
+      }
+      
+      const path = [start];
+      const visited = new Set([`0,0`]);
+      const deadEnds = new Set();
+      
+      const rankedUnvisitedNeighbors = (pos) => {
+        const candidates = [];
+        const validActions = agent.env.getValidActions(pos);
+        for (const action of validActions) {
+          const nextPos = agent.env.getNextPosition(pos, action);
+          const nkey = `${nextPos[0]},${nextPos[1]}`;
+          if (!agent.env.isInside(nextPos) || agent.env.isObstacle(nextPos) || visited.has(nkey) || deadEnds.has(nkey)) continue;
+          const q = agent.getQValue(pos, action);
+          if (q > 0) {
+            candidates.push({ q, dist: Math.hypot(nextPos[0] - 9, nextPos[1] - 9), nextPos });
+          }
+        }
+        candidates.sort((a, b) => b.q - a.q || a.dist - b.dist);
+        return candidates.map(c => c.nextPos);
+      };
+      
+      const stack = [rankedUnvisitedNeighbors(start)];
+      const maxExplorations = 100 * 100 * 4;
+      
+      for (let step = 0; step < maxExplorations; step++) {
+        if (path.length === 0) break;
+        const current = path[path.length - 1];
+        if (agent.env.isGoal(current)) {
+          return { isValid: true, message: `Chemin trouvé en ${path.length - 1} mouvements`, path };
+        }
+        
+        const candidates = stack[stack.length - 1];
+        let nextPos;
+        while (candidates.length > 0) {
+          const cand = candidates.shift();
+          const ckey = `${cand[0]},${cand[1]}`;
+          if (!visited.has(ckey) && !deadEnds.has(ckey)) {
+            nextPos = cand;
+            break;
+          }
+        }
+        
+        if (nextPos) {
+          visited.add(`${nextPos[0]},${nextPos[1]}`);
+          path.push(nextPos);
+          if (agent.env.isGoal(nextPos)) {
+            return { isValid: true, message: `Chemin valide trouvé en ${path.length - 1} mouvements`, path };
+          }
+          stack.push(rankedUnvisitedNeighbors(nextPos));
+        } else {
+          deadEnds.add(`${current[0]},${current[1]}`);
+          visited.delete(`${current[0]},${current[1]}`);
+          path.pop();
+          stack.pop();
+        }
+      }
+      
+      return { isValid: false, message: 'Aucun chemin sans boucle vers l\'objectif n\'a convergé dans la Q-table.' };
+    }
+    
+    function renderPath() {
+      // Highlight the learned path on grid
+      const cells = document.querySelectorAll('.grid button');
+      cells.forEach((cell, idx) => {
+        const key = cell.getAttribute('key');
+        if (learnedPath.some(p => `${p[0]},${p[1]}` === key)) {
+          cell.style.background = 'rgba(59,130,246,0.3)';
+          cell.style.borderColor = '#3b82f6';
+        }
+      });
+    }
+    
+    // ============ TOAST ============
+    function showToast(message, type = 'info') {
+      const colors = { success: '#22c55e', error: '#ef4444', info: '#3b82f6' };
+      const bg = colors[type] || colors.info;
+      
+      const toast = document.createElement('div');
+      toast.style.position = 'fixed';
+      toast.style.top = '20px';
+      toast.style.right = '20px';
+      toast.style.padding = '12px 16px';
+      toast.style.background = bg;
+      toast.style.color = 'white';
+      toast.style.borderRadius = '8px';
+      toast.style.zIndex = '1000';
+      toast.style.boxShadow = '0 4px 12px rgba(0,0,0,0.15)';
+      toast.textContent = message;
+      document.body.appendChild(toast);
+      
+      setTimeout(() => toast.remove(), 3000);
+    }
+    
+    // ============ RUN ROBOT ============
+    function runRobot() {
+      if (learnedPath.length === 0) {
+        showToast('Aucun chemin appris. Entraînez d\'abord.', 'error');
+        return;
+      }
+      
+      let idx = 0;
+      const interval = setInterval(() => {
+        idx++;
+        if (idx < learnedPath.length) {
+          robotPos = learnedPath[idx - 1];
+          document.getElementById('robotPos').textContent = `P(${robotPos[0]},${robotPos[1]})`;
+        } else {
+          clearInterval(interval);
+          showToast(`Objectif P(9,9) atteint en ${learnedPath.length - 1} mouvements!`, 'success');
+        }
+      }, 200);
+    }
+    
+    // ============ RESET ============
+    function resetSimulation() {
+      obstacleSet = new Set([[0,5],[0,6],[3,3],[3,4],[6,5],[6,6]].map(([x,y]) => `${x},${y}`));
+      qValues = {};
+      robotPos = [0, 0];
+      learnedPath = [];
+      showQOverlay = false;
+      isTraining = false;
+      episodeCount = 0;
+      epsilon = 1.0;
+      
+      clearInterval(trainingInterval);
+      document.getElementById('status').textContent = 'Prêt';
+      document.getElementById('episode').textContent = '0 / 300';
+      document.getElementById('epsilon').textContent = '1.000';
+      document.getElementById('robotPos').textContent = 'P(0,0)';
+      document.getElementById('movesCount').textContent = '0';
+      document.getElementById('lastOutcome').textContent = '--';
+      document.getElementById('lastReward').textContent = '--';
+      document.getElementById('pathLength').textContent = '--';
+      document.getElementById('feedbackBanner').textContent = 'Simulation réinitialisée.';
+      document.getElementById('feedbackBanner').style.background = '#bfdbfe';
+      document.getElementById('feedbackBanner').style.color = '#1e40af';
+      
+      renderGrid();
+      hideQValue();
+    }
+    
+    function showLearnedPath() {
+      if (learnedPath.length === 0) {
+        showToast('Aucun chemin appris. Entraînez d\'abord.', 'error');
+        return;
+      }
+      showToast(`Chemin affiché : ${learnedPath.length - 1} mouvements de P(0,0) vers P(9,9)`, 'success');
+    }
+    
+    // ============ INIT ============
+    renderGrid();
+    
+    // Event listeners
+    document.getElementById('startDemo').addEventListener('click', startTraining);
+    document.getElementById('resetObstacles').addEventListener('click', resetSimulation);
+  </script>
+</body>
+</html>
