@@ -1,19 +1,28 @@
 """
 Module environment.py
-Définit l'environnement de simulation (grille 10x10, obstacles, états, actions,
-récompenses et système optionnel de fraises bonus) conformément au cahier des charges.
+Définit l'environnement de simulation de GridPath (grille discrète 10x10,
+obstacles, états, actions, fonction de récompense et système optionnel de
+fraises bonus), conformément au cahier des charges universitaire.
+
+Responsabilités principales :
+    - Modéliser l'espace d'états discret (100 cellules numérotées de 0 à 99).
+    - Valider les déplacements dans les 4 directions cardinales (H, B, G, D).
+    - Appliquer les règles exactes de récompense du professeur.
+    - Offrir des méthodes d'édition interactive (obstacles, S, G, fraises) et
+      de vérification d'accessibilité par parcours en largeur (BFS).
 
 Convention des coordonnées P(x, y) :
-    - x représente l'indice de la LIGNE (0 à 9, de haut en bas)
-    - y représente l'indice de la COLONNE (0 à 9, de gauche à droite)
+    - x représente l'indice de la LIGNE (0 à 9, de haut en bas).
+    - y représente l'indice de la COLONNE (0 à 9, de gauche à droite).
 
 Règles de récompense :
-    - Passage sur un obstacle (ou hors grille) : R = -10.0
+    - Passage sur un obstacle (ou sortie de grille) : R = -10.0
     - Cellule libre : R = 1 / dist(P, G)
     - Arrivée sur l'objectif G (état terminal) : R = goal_reward (+10.0 par défaut,
-      évite la division par zéro quand dist(G, G) == 0 et stabilise la convergence)
+      afin d'éviter la division par zéro quand dist(G, G) == 0 et de stabiliser
+      la rétropropagation des valeurs Q).
     - Optionnel (Bonus Fraises) : +strawberry_reward lors de la première collecte
-      d'une fraise au cours d'un épisode (chaque fraise n'est collectée qu'une fois par épisode).
+      d'une fraise au cours d'un épisode (chaque fraise n'est collectée qu'une fois).
 """
 
 import math
@@ -44,7 +53,7 @@ DEFAULT_STRAWBERRIES: List[Position] = [
     (7, 8),
 ]
 
-# Configurations de labyrinthes prédéfinies
+# Configurations de labyrinthes prédéfinies pour varier les scénarios de test
 MAZE_PRESETS: Dict[str, List[Position]] = {
     "default": list(OBSTACLES),
     "corridor": [
@@ -77,7 +86,18 @@ ACTION_DELTAS: Dict[str, Tuple[int, int]] = {
 
 
 class GridEnvironment:
-    """Représente la grille 10x10 pour le problème de Path Planning."""
+    """
+    Représente l'environnement de navigation sur grille 10x10 pour le Q-Learning.
+
+    Rôle :
+        Encapsuler la topologie de la carte (départ, arrivée, obstacles, fraises)
+        et servir d'interface markovienne pour l'agent : à chaque appel de `step()`,
+        l'environnement calcule l'état suivant et la récompense immédiate.
+
+    Interactions principales :
+        - Utilisée par `QLearningAgent` durant l'entraînement et l'extraction de chemin.
+        - Utilisée par `QLearningVisualizer` pour le rendu Pygame et l'édition à la souris.
+    """
 
     def __init__(
         self,
@@ -90,6 +110,22 @@ class GridEnvironment:
         strawberry_reward: float = 2.0,
         strawberries_enabled: bool = False,
     ) -> None:
+        """
+        Initialise l'environnement de la grille.
+
+        Paramètres :
+            size : Dimension de la grille carrée (10 par défaut).
+            start : Coordonnées (x, y) de la case de départ S.
+            goal : Coordonnées (x, y) de la destination terminale G.
+            obstacles : Liste optionnelle des obstacles (sinon obstacles du sujet).
+            goal_reward : Récompense terminale attribuée à l'arrivée sur G (+10.0).
+            strawberries : Coordonnées des fraises bonus optionnelles.
+            strawberry_reward : Bonus ajouté lors de la première collecte d'une fraise.
+            strawberries_enabled : Active ou désactive le mécanisme des fraises.
+
+        Exceptions :
+            ValueError : Si la taille < 2 ou si la géométrie S/G/obstacles est invalide.
+        """
         if size < 2:
             raise ValueError("La taille de la grille doit être au moins 2x2.")
 
@@ -97,7 +133,7 @@ class GridEnvironment:
         self.start = start
         self.goal = goal
         self.obstacles: Set[Position] = set(obstacles if obstacles is not None else OBSTACLES)
-        # Reward terminal attribué lorsque le robot atteint G (évite 1 / 0)
+        # Récompense terminale attribuée lorsque le robot atteint G (évite 1 / 0)
         self.goal_reward = goal_reward
 
         self.strawberries_enabled = strawberries_enabled
@@ -118,6 +154,7 @@ class GridEnvironment:
         self.episode_bonus_reward: float = 0.0
 
     def _validate_configuration(self) -> None:
+        """Vérifie la cohérence des bornes, de S, de G et des obstacles."""
         if not self.is_inside(self.start):
             raise ValueError(f"Position de départ hors grille : {self.start}")
         if not self.is_inside(self.goal):
@@ -131,6 +168,7 @@ class GridEnvironment:
         for obs in self.obstacles:
             if not self.is_inside(obs):
                 raise ValueError(f"Obstacle hors de la grille : {obs}")
+        # Retire toute fraise qui chevaucherait S, G ou un obstacle
         for sb in list(self.strawberries):
             if not self.is_inside(sb):
                 raise ValueError(f"Fraise hors de la grille : {sb}")
@@ -138,13 +176,20 @@ class GridEnvironment:
                 self.strawberries.discard(sb)
 
     def _rebuild_grid(self) -> None:
+        """Reconstruit la matrice binaire (0/1) représentant l'occupation de la grille."""
         self.grid = [
             [1 if (x, y) in self.obstacles else 0 for y in range(self.size)]
             for x in range(self.size)
         ]
 
     def is_goal_reachable(self) -> bool:
-        """Vérifie par parcours en largeur (BFS) si la destination est accessible depuis le départ."""
+        """
+        Vérifie par parcours en largeur (BFS) si la destination G est accessible
+        depuis le départ S sans traverser d'obstacles.
+
+        Retourne :
+            True s'il existe au moins un chemin valide de S à G, False sinon.
+        """
         visited = {self.start}
         queue: List[Position] = [self.start]
         while queue:
@@ -159,7 +204,12 @@ class GridEnvironment:
         return False
 
     def reset(self) -> Position:
-        """Replace le robot à la position initiale et réinitialise l'état de l'épisode."""
+        """
+        Replace le robot sur la case initiale S et réinitialise le suivi de l'épisode.
+
+        Retourne :
+            Position initiale du robot.
+        """
         self.robot_pos = self.start
         self.visited_cells = {self.start}
         self.collected_strawberries = set()
@@ -167,29 +217,38 @@ class GridEnvironment:
         return self.robot_pos
 
     def is_inside(self, pos: Position) -> bool:
-        """Vérifie si la position P(x, y) est à l'intérieur de la grille."""
+        """Vérifie si la position P(x, y) se trouve à l'intérieur des bornes [0, size-1]."""
         x, y = pos
         return 0 <= x < self.size and 0 <= y < self.size
 
     def is_obstacle(self, pos: Position) -> bool:
-        """Vérifie si la position P(x, y) correspond à un obstacle."""
+        """Vérifie si la position P(x, y) est occupée par un obstacle."""
         return pos in self.obstacles
 
     def is_goal(self, pos: Position) -> bool:
-        """Vérifie si la position P(x, y) est l'objectif G."""
+        """Vérifie si la position P(x, y) correspond à l'objectif G."""
         return pos == self.goal
 
     def is_start(self, pos: Position) -> bool:
-        """Vérifie si la position P(x, y) est le point de départ S."""
+        """Vérifie si la position P(x, y) correspond au point de départ S."""
         return pos == self.start
 
     def is_strawberry(self, pos: Position) -> bool:
-        """Vérifie si la position contient une fraise active."""
+        """Vérifie si la position contient une fraise bonus active."""
         return self.strawberries_enabled and pos in self.strawberries
 
     # ---- Éditeur d'environnement dynamique ----
     def toggle_obstacle(self, pos: Position) -> bool:
-        """Ajoute ou retire un obstacle sur une cellule libre (ni Start ni Goal)."""
+        """
+        Ajoute ou retire un obstacle sur une cellule libre (ni Start ni Goal).
+
+        Paramètres :
+            pos : Coordonnées (x, y) ciblées.
+        Retourne :
+            True si l'obstacle a été modifié, False si la case est protégée (S ou G).
+        Exceptions :
+            ValueError : Si `pos` est hors de la grille.
+        """
         if not self.is_inside(pos):
             raise ValueError(f"Cellule hors grille : {pos}")
         if pos == self.start or pos == self.goal:
@@ -198,13 +257,14 @@ class GridEnvironment:
             self.obstacles.remove(pos)
         else:
             self.obstacles.add(pos)
+            # Un obstacle remplace une éventuelle fraise sur la même cellule
             self.strawberries.discard(pos)
             self.collected_strawberries.discard(pos)
         self._rebuild_grid()
         return True
 
     def set_start(self, pos: Position) -> bool:
-        """Déplace la position de départ S vers une cellule valide non-obstacle et != Goal."""
+        """Déplace la position de départ S vers une cellule valide non-obstacle et != G."""
         if not self.is_inside(pos) or pos == self.goal or pos in self.obstacles:
             return False
         self.start = pos
@@ -213,7 +273,7 @@ class GridEnvironment:
         return True
 
     def set_goal(self, pos: Position) -> bool:
-        """Déplace la destination G vers une cellule valide non-obstacle et != Start."""
+        """Déplace la destination G vers une cellule valide non-obstacle et != S."""
         if not self.is_inside(pos) or pos == self.start or pos in self.obstacles:
             return False
         self.goal = pos
@@ -222,7 +282,7 @@ class GridEnvironment:
         return True
 
     def toggle_strawberry(self, pos: Position) -> bool:
-        """Ajoute ou retire une fraise sur une cellule libre."""
+        """Ajoute ou retire une fraise bonus sur une cellule libre."""
         if not self.is_inside(pos) or pos == self.start or pos == self.goal or pos in self.obstacles:
             return False
         if pos in self.strawberries:
@@ -245,7 +305,7 @@ class GridEnvironment:
     def reposition_strawberries_random(
         self, count: int = 3, rng: Optional[random.Random] = None
     ) -> List[Position]:
-        """Place aléatoirement `count` fraises sur des cellules libres."""
+        """Place aléatoirement `count` fraises sur des cellules libres distinctes."""
         free_cells = [
             (x, y)
             for x in range(self.size)
@@ -270,9 +330,14 @@ class GridEnvironment:
         self.reset()
 
     def load_preset(self, preset_name: str) -> None:
-        """Charge une configuration d'obstacles prédéfinie."""
+        """
+        Charge une configuration d'obstacles prédéfinie (`MAZE_PRESETS`).
+
+        Exceptions :
+            ValueError : Si le nom du préréglage n'existe pas.
+        """
         if preset_name not in MAZE_PRESETS:
-            raise ValueError(f"Preset inconnu : {preset_name}")
+            raise ValueError(f"Configuration de labyrinthe inconnue : {preset_name}")
         self.obstacles = {
             p for p in MAZE_PRESETS[preset_name]
             if p != self.start and p != self.goal and self.is_inside(p)
@@ -283,14 +348,14 @@ class GridEnvironment:
         self.reset()
 
     def get_next_position(self, pos: Position, action: str) -> Position:
-        """Calcule la position suivante après l'exécution d'une action."""
+        """Calcule la position candidate P'(x+dx, y+dy) après l'action `action`."""
         dx, dy = ACTION_DELTAS[action]
         return (pos[0] + dx, pos[1] + dy)
 
     def get_valid_actions(self, pos: Position) -> List[str]:
         """
         Retourne la liste des actions autorisées depuis la position P(x, y).
-        Exclut les mouvements qui sortent de la grille ou mènent à un obstacle.
+        Exclut les mouvements qui sortent de la grille ou mènent sur un obstacle.
         """
         valid: List[str] = []
         for action in ACTIONS:
@@ -301,18 +366,21 @@ class GridEnvironment:
 
     def distance_to_goal(self, pos: Position) -> float:
         """
-        Calcule la distance euclidienne entre P(x, y) et G(gx, gy) :
-        dist(P1, P2) = sqrt((x1 - x2)^2 + (y1 - y2)^2)
+        Calcule la distance euclidienne entre P(x, y) et l'objectif G(gx, gy) :
+            dist(P1, P2) = sqrt((x1 - x2)^2 + (y1 - y2)^2)
         """
         return math.sqrt((pos[0] - self.goal[0]) ** 2 + (pos[1] - self.goal[1]) ** 2)
 
     def compute_reward(self, next_pos: Position) -> float:
         """
-        Calcule la récompense de base selon la règle définie dans MiniProjet.pdf :
-            - Si la prochaine cellule est un obstacle (ou hors grille) : R = -10.0
-            - Si la prochaine cellule est l'objectif G : R = goal_reward (10.0)
-              (état terminal ; évite la division par zéro quand distance == 0)
-            - Si la prochaine cellule est libre : R = 1 / distance(next_pos, goal)
+        Calcule la récompense en fonction de la position atteinte et de la distance :
+        Le robot reçoit une récompense positive plus élevée lorsqu'il se rapproche de l'objectif.
+        Les obstacles et sorties de grille sont pénalisés à -10 conformément au cahier des charges.
+
+        Règles exactes :
+            - Obstacle ou hors grille : R = -10.0
+            - Objectif G (état terminal) : R = goal_reward (+10.0, évite 1/0)
+            - Cellule libre : R = 1 / distance_to_goal(next_pos)
         """
         if not self.is_inside(next_pos) or self.is_obstacle(next_pos):
             return -10.0
@@ -324,17 +392,21 @@ class GridEnvironment:
     def step(self, action: str) -> Tuple[Position, float, bool]:
         """
         Exécute une action depuis la position actuelle du robot.
-        Retourne (nouvel_état, reward_total, episode_termine).
+
+        Paramètres :
+            action : Code de direction ('H', 'B', 'G' ou 'D').
+        Retourne :
+            Tuple (nouvel_état, récompense_totale, épisode_terminé).
         """
         next_pos = self.get_next_position(self.robot_pos, action)
         reward = self.compute_reward(next_pos)
 
-        # Le robot ne traverse pas les obstacles et ne sort pas de la grille
+        # Prévention des collisions : le robot reste immobile si la cible est bloquée
         if self.is_inside(next_pos) and not self.is_obstacle(next_pos):
             self.robot_pos = next_pos
             self.visited_cells.add(next_pos)
 
-            # Collecte unique par épisode si le système de fraises est activé
+            # Collecte unique par épisode si le système optionnel de fraises est activé
             if (
                 self.strawberries_enabled
                 and next_pos in self.strawberries
@@ -348,21 +420,21 @@ class GridEnvironment:
         return self.robot_pos, reward, done
 
     def state_to_index(self, pos: Position) -> int:
-        """Convertit une position P(x, y) en un indice d'état entre 0 et 99."""
+        """Convertit une position 2D P(x, y) en indice d'état scalaire dans [0, 99]."""
         return pos[0] * self.size + pos[1]
 
     def index_to_state(self, index: int) -> Position:
-        """Convertit un indice d'état (0 à 99) en position P(x, y)."""
+        """Convertit un indice d'état scalaire [0, 99] en coordonnée P(x, y)."""
         return (index // self.size, index % self.size)
 
     def get_display_grid(self, learned_path: Optional[List[Position]] = None) -> List[List[str]]:
         """
-        Construit une représentation symbolique de la grille :
+        Construit une représentation symbolique de la grille pour le débogage :
             '0' : cellule libre
             '1' : obstacle
             'S' : position initiale
             'G' : objectif
-            'R' : chemin appris par le robot
+            'R' : cellule appartenant à la trajectoire apprise
             'F' : fraise bonus active
         """
         path_set = set(learned_path) if learned_path else set()

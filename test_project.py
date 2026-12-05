@@ -136,6 +136,7 @@ class TestQlearningPathPlanning(unittest.TestCase):
         )
 
     def test_01_02_03_04_environment_init_and_obstacles(self) -> None:
+        """Vérifie la taille 10x10, l'indexation des états, les obstacles et les validations."""
         self.assertEqual(self.env.size, 10)
         self.assertEqual(self.env.start, START_POS)
         self.assertEqual(self.env.goal, GOAL_POS)
@@ -161,6 +162,7 @@ class TestQlearningPathPlanning(unittest.TestCase):
             GridEnvironment(start=(0, 0), goal=(0, 0))
 
     def test_05_06_four_directions_and_grid_bounds(self) -> None:
+        """Vérifie les 4 directions (H, B, G, D), les bornes et la collision obstacle."""
         self.assertEqual(self.env.get_valid_actions((0, 0)), ["B", "D"])
         self.assertEqual(self.env.get_next_position((6, 3), "H"), (5, 3))
         self.assertEqual(self.env.get_next_position((6, 3), "B"), (7, 3))
@@ -187,6 +189,7 @@ class TestQlearningPathPlanning(unittest.TestCase):
         self.assertFalse(done)
 
     def test_07_rewards(self) -> None:
+        """Vérifie les règles de récompense (-10 obstacle, 1/dist libre, +10 objectif)."""
         self.assertEqual(self.env.compute_reward((0, 5)), -10.0)
         self.assertEqual(self.env.compute_reward((-1, 0)), -10.0)
         self.assertEqual(self.env.compute_reward((9, 9)), 10.0)
@@ -194,6 +197,7 @@ class TestQlearningPathPlanning(unittest.TestCase):
         self.assertAlmostEqual(self.env.compute_reward((8, 8)), 1.0 / dist_8_8)
 
     def test_08_09_10_11_bellman_qtable_training_and_reproducibility(self) -> None:
+        """Vérifie la Q-table 100x4, l'équation de Bellman avec alpha et la graine fixe."""
         self.assertEqual(len(self.agent.q_table), 100)
         for row in self.agent.q_table:
             self.assertEqual(len(row), len(ACTIONS))
@@ -247,6 +251,7 @@ class TestQlearningPathPlanning(unittest.TestCase):
         self.assertEqual(self.agent.successful_episodes, agent_clone.successful_episodes)
 
     def test_12_13_14_visualization_animation_reset_and_quit(self) -> None:
+        """Vérifie tous les boutons Pygame, le pas-à-pas, l'animation et la fermeture."""
         _install_pygame_mock_if_needed()
         import pygame
         from visualization import QLearningVisualizer
@@ -299,6 +304,7 @@ class TestQlearningPathPlanning(unittest.TestCase):
         vis.run()
 
     def test_15_tie_breaking_and_loop_free_extraction(self) -> None:
+        """Vérifie le départage des égalités et l'extraction sans boucle sur Q-table."""
         self.agent.q_table[0] = [0.0, 1.5, 0.0, 1.5]
         chosen = self.agent.choose_action((0, 0), ["B", "D"], greedy=True)
         self.assertIn(chosen, ("B", "D"))
@@ -323,6 +329,7 @@ class TestQlearningPathPlanning(unittest.TestCase):
         self.assertEqual(len(path), len(set(path)))
 
     def test_16_wall_detour_converges_without_loop(self) -> None:
+        """Vérifie la convergence sans cycle autour d'un mur transversal."""
         wall_obstacles = [(5, y) for y in range(1, 10)]
         wall_env = GridEnvironment(obstacles=wall_obstacles)
         wall_agent = QLearningAgent(
@@ -341,6 +348,7 @@ class TestQlearningPathPlanning(unittest.TestCase):
             self.assertFalse(wall_env.is_obstacle(cell))
 
     def test_17_environment_editor_and_bfs_reachability(self) -> None:
+        """Vérifie l'éditeur dynamique (S, G, obstacles) et la détection BFS."""
         env = GridEnvironment()
         # Impossible de placer un obstacle sur Start ou Goal
         self.assertFalse(env.toggle_obstacle((0, 0)))
@@ -368,6 +376,7 @@ class TestQlearningPathPlanning(unittest.TestCase):
         self.assertEqual(path[-1], (8, 8))
 
     def test_18_strawberry_bonus_system(self) -> None:
+        """Vérifie le bonus optionnel de fraises (collecte unique par épisode et reset)."""
         # Par défaut, fraises désactivées : environnement du professeur inchangé
         self.assertFalse(self.env.strawberries_enabled)
         self.env.robot_pos = (2, 3)
@@ -410,6 +419,7 @@ class TestQlearningPathPlanning(unittest.TestCase):
         self.assertEqual(sb_env.strawberries, set(DEFAULT_STRAWBERRIES))
 
     def test_19_untrained_states_do_not_expose_fake_policy(self) -> None:
+        """Vérifie qu'un état non entraîné ne renvoie aucune fausse direction."""
         self.agent.reset()
         policy = self.agent.get_cell_policy((4, 4))
         self.assertFalse(policy["has_learned"])
@@ -417,6 +427,7 @@ class TestQlearningPathPlanning(unittest.TestCase):
         self.assertEqual(policy["max_q"], 0.0)
 
     def test_20_shortest_path_bfs_and_recorded_journey(self) -> None:
+        """Vérifie le plus court chemin BFS et l'enregistrement immuable de trajectoire."""
         shortest_path, reachable = compute_shortest_valid_path(self.env)
         self.assertTrue(reachable)
         self.assertEqual(shortest_path[0], (0, 0))

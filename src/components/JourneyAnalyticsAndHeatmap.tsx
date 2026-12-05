@@ -9,6 +9,9 @@ import {
   posKey,
 } from '../qLearningEngine';
 
+/**
+ * Propriétés du tableau de bord analytique et de la carte de chaleur d'exploration.
+ */
 interface JourneyAnalyticsAndHeatmapProps {
   journey: RobotJourney | null;
   visitCounts: number[];
@@ -18,6 +21,11 @@ interface JourneyAnalyticsAndHeatmapProps {
   obstacles: Position[];
 }
 
+/**
+ * Regroupe :
+ * - Feature 3 : Tableau de bord analytique du parcours (10 indicateurs clés + 4 graphiques réels).
+ * - Feature 4 : Carte de chaleur (heatmap) 10x10 issue du compteur réel `visitCounts` des épisodes.
+ */
 export function JourneyAnalyticsAndHeatmap({
   journey,
   visitCounts,
@@ -30,7 +38,7 @@ export function JourneyAnalyticsAndHeatmap({
 
   const obstacleSet = useMemo(() => new Set(obstacles.map(posKey)), [obstacles]);
 
-  // Real movement distribution (H, B, G, D) from recorded journey steps
+  // Distribution réelle des directions (H, B, G, D) exécutées dans le parcours
   const actionCounts = useMemo(() => {
     const counts: Record<Action, number> = { H: 0, B: 0, G: 0, D: 0 };
     if (!journey) return counts;
@@ -42,7 +50,7 @@ export function JourneyAnalyticsAndHeatmap({
 
   const maxActionCount = Math.max(1, ...ACTIONS.map((a) => actionCounts[a]));
 
-  // Heatmap statistics strictly from training visitCounts
+  // Statistiques d'exploration calculées à partir des compteurs réels de visites
   const heatmapStats = useMemo(() => {
     let totalVisits = 0;
     let maxVisits = 0;
@@ -92,17 +100,17 @@ export function JourneyAnalyticsAndHeatmap({
     const visits = visitCounts[idx] ?? 0;
     const share = heatmapStats.totalVisits > 0 ? (visits / heatmapStats.totalVisits) * 100 : 0;
     const isObs = obstacleSet.has(`${x},${y}`);
-    let tier = 'Unvisited';
+    let tier = 'Non visitée';
     if (isObs) tier = 'Obstacle';
-    else if (visits === 0) tier = 'Unvisited';
+    else if (visits === 0) tier = 'Non visitée';
     else if (heatmapStats.maxVisits > 0 && visits / heatmapStats.maxVisits >= 0.45)
-      tier = 'Frequently Visited';
-    else tier = 'Rarely Visited';
+      tier = 'Fréquemment visitée';
+    else tier = 'Rarement visitée';
 
     return { x, y, idx, visits, share, tier };
   }, [selectedHeatCell, visitCounts, heatmapStats, obstacleSet]);
 
-  // Reward per step chart path
+  // Courbe SVG de la récompense immédiate par étape
   const rewardPerStepPath = useMemo(() => {
     if (!journey || journey.steps.length === 0) return null;
     const w = 420;
@@ -138,7 +146,7 @@ export function JourneyAnalyticsAndHeatmap({
     };
   }, [journey]);
 
-  // Exploration progress chart from real training episodeHistory (steps & success rate)
+  // Courbe SVG de la progression d'exploration (taux de réussite au fil des épisodes)
   const explorationCurve = useMemo(() => {
     if (episodeHistory.length === 0) return null;
     const w = 420;
@@ -171,37 +179,37 @@ export function JourneyAnalyticsAndHeatmap({
 
   return (
     <div className="space-y-12">
-      {/* Feature 3: Robot Journey Analytics */}
+      {/* Fonctionnalité 3 : Analyses et statistiques du parcours */}
       <div className="space-y-6">
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-5 border-b border-slate-200">
           <div>
             <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 [text-wrap:balance]">
-              05. Robot Journey Analytics
+              05. Analyses et statistiques du parcours
             </h2>
             <p className="mt-2 text-base text-slate-600 max-w-2xl">
-              Quantitative breakdown of the recorded robot journey—movements, coverage, obstacle avoidance, reward trajectory, and exploration behavior.
+              Synthèse quantitative du parcours enregistré : nombre de mouvements, couverture de la grille, obstacles évités, progression des récompenses et exploration.
             </p>
           </div>
           <span className="text-xs font-mono tabular-nums text-slate-500">
-            {journey ? journey.label : 'Awaiting training run'}
+            {journey ? journey.label : "En attente d'entraînement"}
           </span>
         </div>
 
-        {/* 9 Required Journey KPIs */}
+        {/* Indicateurs clés du parcours */}
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
           {[
-            { label: 'Total Movements', value: journey ? String(journey.totalMovements) : '--' },
-            { label: 'Total Visited Cells', value: journey ? String(journey.totalVisitedCells) : '--' },
-            { label: 'Unique Visited Cells', value: journey ? String(journey.uniqueVisitedCells) : '--' },
-            { label: 'Repeated Visits', value: journey ? String(journey.repeatedVisits) : '--' },
-            { label: 'Obstacles Avoided', value: journey ? String(journey.obstaclesAvoided) : '--' },
-            { label: 'Accumulated Reward', value: journey ? journey.totalReward.toFixed(2) : '--' },
-            { label: 'Final Path Length', value: journey ? `${journey.finalPathLength} moves` : '--' },
-            { label: 'Journey Duration', value: journey ? `${journey.durationMs.toFixed(2)} ms` : '--' },
-            { label: 'Strawberries Collected', value: journey ? String(journey.strawberriesCollected) : '--' },
+            { label: 'Mouvements totaux', value: journey ? String(journey.totalMovements) : '--' },
+            { label: 'Cellules visitées (total)', value: journey ? String(journey.totalVisitedCells) : '--' },
+            { label: 'Cellules uniques', value: journey ? String(journey.uniqueVisitedCells) : '--' },
+            { label: 'Visites répétées', value: journey ? String(journey.repeatedVisits) : '--' },
+            { label: 'Obstacles évités', value: journey ? String(journey.obstaclesAvoided) : '--' },
+            { label: 'Récompense cumulée', value: journey ? journey.totalReward.toFixed(2) : '--' },
+            { label: 'Longueur finale', value: journey ? `${journey.finalPathLength} pas` : '--' },
+            { label: 'Durée du parcours', value: journey ? `${journey.durationMs.toFixed(2)} ms` : '--' },
+            { label: 'Fraises collectées', value: journey ? String(journey.strawberriesCollected) : '--' },
             {
-              label: 'Goal Reached',
-              value: journey ? (journey.reachesGoal ? 'Yes (Valid)' : 'No') : '--',
+              label: 'Objectif atteint',
+              value: journey ? (journey.reachesGoal ? 'Oui (Valide)' : 'Non') : '--',
             },
           ].map((stat) => (
             <div key={stat.label} className="bg-white border border-slate-200 rounded-xl p-4">
@@ -213,27 +221,27 @@ export function JourneyAnalyticsAndHeatmap({
           ))}
         </div>
 
-        {/* 4 Journey Analytics Charts */}
+        {/* 4 graphiques analytiques basés sur les données réelles */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          {/* 1. Movement Distribution */}
+          {/* 1. Répartition des mouvements */}
           <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
             <div className="flex items-center justify-between">
               <div>
-                <h3 className="text-sm font-semibold text-slate-900">Movement Distribution</h3>
-                <p className="text-xs text-slate-500">Directional action frequency (H, B, G, D)</p>
+                <h3 className="text-sm font-semibold text-slate-900">Répartition des mouvements</h3>
+                <p className="text-xs text-slate-500">Fréquence par direction (H, B, G, D)</p>
               </div>
               <span className="font-mono text-xs text-slate-600 tabular-nums">
-                {journey ? `${journey.totalMovements} moves` : '--'}
+                {journey ? `${journey.totalMovements} pas` : '--'}
               </span>
             </div>
 
             <div className="space-y-3 pt-1">
               {(
                 [
-                  { act: 'H' as Action, name: 'Up (H)' },
-                  { act: 'B' as Action, name: 'Down (B)' },
-                  { act: 'G' as Action, name: 'Left (G)' },
-                  { act: 'D' as Action, name: 'Right (D)' },
+                  { act: 'H' as Action, name: 'Haut (H)' },
+                  { act: 'B' as Action, name: 'Bas (B)' },
+                  { act: 'G' as Action, name: 'Gauche (G)' },
+                  { act: 'D' as Action, name: 'Droite (D)' },
                 ] as const
               ).map(({ act, name }) => {
                 const count = actionCounts[act];
@@ -246,7 +254,7 @@ export function JourneyAnalyticsAndHeatmap({
                     <div className="flex items-center justify-between font-mono tabular-nums">
                       <span className="text-slate-700 font-medium">{name}</span>
                       <span className="text-slate-600">
-                        {count} ({pct.toFixed(0)}%)
+                        {count} ({pct.toFixed(0)} %)
                       </span>
                     </div>
                     <div className="h-2.5 bg-slate-100 rounded-full overflow-hidden">
@@ -261,12 +269,12 @@ export function JourneyAnalyticsAndHeatmap({
             </div>
           </div>
 
-          {/* 2. Reward Per Step */}
+          {/* 2. Récompense par étape */}
           <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
             <div className="flex items-center justify-between">
               <div>
-                <h3 className="text-sm font-semibold text-slate-900">Reward per Step</h3>
-                <p className="text-xs text-slate-500">Immediate Euclidean + bonus reward progression</p>
+                <h3 className="text-sm font-semibold text-slate-900">Récompense par étape</h3>
+                <p className="text-xs text-slate-500">Progression euclidienne et bonus éventuel</p>
               </div>
               <span className="font-mono text-xs text-emerald-700 font-semibold tabular-nums">
                 {journey ? `Total ${journey.totalReward.toFixed(2)}` : '--'}
@@ -275,7 +283,7 @@ export function JourneyAnalyticsAndHeatmap({
 
             {!rewardPerStepPath ? (
               <div className="h-[150px] rounded-lg border border-dashed border-slate-200 bg-slate-50 flex items-center justify-center text-xs text-slate-500">
-                No journey steps recorded yet.
+                Aucune étape enregistrée pour le moment.
               </div>
             ) : (
               <svg viewBox={`0 0 ${rewardPerStepPath.w} ${rewardPerStepPath.h}`} className="w-full h-auto">
@@ -311,32 +319,32 @@ export function JourneyAnalyticsAndHeatmap({
             )}
           </div>
 
-          {/* 3. Visited Cells Distribution */}
+          {/* 3. Distribution des cellules visitées */}
           <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
             <div className="flex items-center justify-between">
               <div>
-                <h3 className="text-sm font-semibold text-slate-900">Visited Cells Distribution</h3>
-                <p className="text-xs text-slate-500">Grid exploration coverage across free states</p>
+                <h3 className="text-sm font-semibold text-slate-900">Distribution des cellules visitées</h3>
+                <p className="text-xs text-slate-500">Couverture de l&apos;exploration sur les états libres</p>
               </div>
               <span className="font-mono text-xs text-slate-600 tabular-nums">
-                {heatmapStats.visitedCellCount}/{heatmapStats.freeCellsTotal} free
+                {heatmapStats.visitedCellCount}/{heatmapStats.freeCellsTotal} libres
               </span>
             </div>
 
             <div className="space-y-3 pt-1 text-xs">
               {[
                 {
-                  label: 'Frequently Visited Cells',
+                  label: 'Cellules fréquemment visitées',
                   count: heatmapStats.frequentlyVisitedCount,
                   color: 'bg-blue-700',
                 },
                 {
-                  label: 'Rarely Visited Cells',
+                  label: 'Cellules rarement visitées',
                   count: heatmapStats.rarelyVisitedCount,
                   color: 'bg-sky-400',
                 },
                 {
-                  label: 'Unvisited Free Cells',
+                  label: 'Cellules libres non visitées',
                   count: heatmapStats.unvisitedFreeCount,
                   color: 'bg-slate-300',
                 },
@@ -350,7 +358,7 @@ export function JourneyAnalyticsAndHeatmap({
                     <div className="flex items-center justify-between font-mono tabular-nums">
                       <span className="font-sans text-slate-700 font-medium">{row.label}</span>
                       <span className="text-slate-600">
-                        {row.count} ({pct.toFixed(0)}%)
+                        {row.count} ({pct.toFixed(0)} %)
                       </span>
                     </div>
                     <div className="h-2.5 bg-slate-100 rounded-full overflow-hidden">
@@ -365,23 +373,23 @@ export function JourneyAnalyticsAndHeatmap({
             </div>
           </div>
 
-          {/* 4. Exploration Progress */}
+          {/* 4. Progression de l'exploration */}
           <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
             <div className="flex items-center justify-between">
               <div>
-                <h3 className="text-sm font-semibold text-slate-900">Exploration Progress</h3>
-                <p className="text-xs text-slate-500">Goal-reaching reliability (%) over training episodes</p>
+                <h3 className="text-sm font-semibold text-slate-900">Progression de l&apos;exploration</h3>
+                <p className="text-xs text-slate-500">Évolution du taux de réussite (%) par épisode</p>
               </div>
               <span className="font-mono text-xs text-blue-700 font-semibold tabular-nums">
                 {episodeHistory.length > 0
-                  ? `${episodeHistory[episodeHistory.length - 1].successRate.toFixed(1)}%`
+                  ? `${episodeHistory[episodeHistory.length - 1].successRate.toFixed(1)} %`
                   : '--'}
               </span>
             </div>
 
             {!explorationCurve ? (
               <div className="h-[150px] rounded-lg border border-dashed border-slate-200 bg-slate-50 flex items-center justify-center text-xs text-slate-500">
-                Train episodes to visualize exploration progress.
+                Lancez l&apos;entraînement pour afficher la progression.
               </div>
             ) : (
               <svg viewBox={`0 0 ${explorationCurve.w} ${explorationCurve.h}`} className="w-full h-auto">
@@ -400,10 +408,10 @@ export function JourneyAnalyticsAndHeatmap({
                   stroke="#e2e8f0"
                 />
                 <text x={explorationCurve.padL - 6} y={explorationCurve.padT + 4} textAnchor="end" className="fill-slate-400 text-[10px] font-mono">
-                  100%
+                  100 %
                 </text>
                 <text x={explorationCurve.padL - 6} y={explorationCurve.h - explorationCurve.padB} textAnchor="end" className="fill-slate-400 text-[10px] font-mono">
-                  0%
+                  0 %
                 </text>
                 <path
                   d={explorationCurve.d}
@@ -419,19 +427,19 @@ export function JourneyAnalyticsAndHeatmap({
         </div>
       </div>
 
-      {/* Feature 4: Exploration Heatmap */}
+      {/* Fonctionnalité 4 : Carte de chaleur d'exploration */}
       <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-6">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-slate-200">
           <div>
             <h3 className="text-xl font-bold tracking-tight text-slate-900">
-              Training Exploration Heatmap (10×10)
+              Carte de chaleur d&apos;exploration (10×10)
             </h3>
             <p className="text-sm text-slate-600 mt-1">
-              Real state visitation intensity accumulated across all executed training episodes. Hover or select any cell to inspect exact visit counts.
+              Intensité réelle de fréquentation des états cumulée sur tous les épisodes d&apos;entraînement. Survolez ou cliquez sur une case pour inspecter son compteur exact.
             </p>
           </div>
           <div className="text-xs font-mono tabular-nums text-slate-600">
-            Total state visits: {heatmapStats.totalVisits} · Max cell visits: {heatmapStats.maxVisits}
+            Visites totales : {heatmapStats.totalVisits} · Max par cellule : {heatmapStats.maxVisits}
           </div>
         </div>
 
@@ -461,7 +469,6 @@ export function JourneyAnalyticsAndHeatmap({
                   bgStyle = { backgroundColor: '#ffffff' };
                   textCls = 'text-slate-300';
                 } else {
-                  // Smooth linear heat ramp from light sky (#e0f2fe) to deep cobalt (#1e40af)
                   const alpha = Math.max(0.12, Math.min(0.95, 0.12 + intensity * 0.83));
                   bgStyle = { backgroundColor: `rgba(29, 78, 216, ${alpha.toFixed(2)})` };
                   textCls = alpha > 0.52 ? 'text-white font-semibold' : 'text-slate-900 font-medium';
@@ -475,7 +482,7 @@ export function JourneyAnalyticsAndHeatmap({
                     onMouseEnter={() => setSelectedHeatCell([x, y])}
                     onClick={() => setSelectedHeatCell([x, y])}
                     style={bgStyle}
-                    title={`P(${x},${y}) · Visits: ${visits}`}
+                    title={`P(${x},${y}) · Visites : ${visits}`}
                     className={`relative flex flex-col items-center justify-center rounded border text-[10px] font-mono tabular-nums transition-transform hover:scale-[1.04] cursor-pointer ${textCls} ${borderCls}`}
                   >
                     <span>{isObs ? '1' : visits}</span>
@@ -491,9 +498,9 @@ export function JourneyAnalyticsAndHeatmap({
           </div>
 
           <div className="lg:col-span-5 space-y-5">
-            {/* Color Legend */}
+            {/* Légende de couleur */}
             <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-3">
-              <h4 className="text-sm font-semibold text-slate-900">Intensity Legend</h4>
+              <h4 className="text-sm font-semibold text-slate-900">Légende d&apos;intensité</h4>
               <div className="grid grid-cols-5 gap-2 text-[11px] text-center font-mono">
                 <div>
                   <div className="h-6 rounded border border-slate-200 bg-white" />
@@ -501,46 +508,46 @@ export function JourneyAnalyticsAndHeatmap({
                 </div>
                 <div>
                   <div className="h-6 rounded border border-blue-200" style={{ backgroundColor: 'rgba(29, 78, 216, 0.20)' }} />
-                  <span className="block mt-1 text-slate-500">Low</span>
+                  <span className="block mt-1 text-slate-500">Faible</span>
                 </div>
                 <div>
                   <div className="h-6 rounded border border-blue-300" style={{ backgroundColor: 'rgba(29, 78, 216, 0.45)' }} />
-                  <span className="block mt-1 text-slate-500">Med</span>
+                  <span className="block mt-1 text-slate-500">Moyen</span>
                 </div>
                 <div>
                   <div className="h-6 rounded border border-blue-500" style={{ backgroundColor: 'rgba(29, 78, 216, 0.72)' }} />
-                  <span className="block mt-1 text-slate-500">High</span>
+                  <span className="block mt-1 text-slate-500">Élevé</span>
                 </div>
                 <div>
                   <div className="h-6 rounded border border-blue-800" style={{ backgroundColor: 'rgba(29, 78, 216, 0.95)' }} />
-                  <span className="block mt-1 text-slate-500">Peak</span>
+                  <span className="block mt-1 text-slate-500">Pic</span>
                 </div>
               </div>
               <p className="text-xs text-slate-600 leading-relaxed">
-                Start and nearby diagonal corridors accumulate highest visitation early during epsilon exploration; darker cells show converged traffic corridors.
+                La zone de départ et les couloirs diagonaux accumulent le plus de visites durant la phase d&apos;exploration epsilon ; les cases bleu foncé matérialisent le corridor convergé.
               </p>
             </div>
 
-            {/* Selected Cell Inspector */}
+            {/* Inspecteur de cellule sélectionnée */}
             <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-2 text-xs font-mono tabular-nums">
               <h4 className="font-sans text-sm font-semibold text-slate-900">
-                Cell Visit Inspector
+                Inspecteur de fréquentation
               </h4>
               {selectedCellInfo ? (
                 <div className="space-y-1.5 pt-1">
                   <div className="flex justify-between">
-                    <span className="text-slate-500">Coordinate</span>
+                    <span className="text-slate-500">Coordonnée</span>
                     <span className="font-semibold text-slate-900">
-                      P({selectedCellInfo.x},{selectedCellInfo.y}) (State #{selectedCellInfo.idx})
+                      P({selectedCellInfo.x},{selectedCellInfo.y}) (État #{selectedCellInfo.idx})
                     </span>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-slate-500">Recorded Visits</span>
+                    <span className="text-slate-500">Visites enregistrées</span>
                     <span className="font-semibold text-blue-700">{selectedCellInfo.visits}</span>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-slate-500">Traffic Share</span>
-                    <span className="text-slate-900">{selectedCellInfo.share.toFixed(2)}%</span>
+                    <span className="text-slate-500">Part du trafic</span>
+                    <span className="text-slate-900">{selectedCellInfo.share.toFixed(2)} %</span>
                   </div>
                   <div className="flex justify-between">
                     <span className="text-slate-500">Classification</span>
@@ -551,7 +558,7 @@ export function JourneyAnalyticsAndHeatmap({
                 </div>
               ) : (
                 <p className="font-sans text-slate-500 pt-1">
-                  Hover or click any heatmap cell to view its exact visit count and classification.
+                  Survolez ou cliquez sur une case de la carte de chaleur pour afficher son nombre exact de visites.
                 </p>
               )}
             </div>

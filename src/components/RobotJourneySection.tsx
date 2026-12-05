@@ -18,6 +18,10 @@ import {
   posKey,
 } from '../qLearningEngine';
 
+/**
+ * Propriétés du composant RobotJourneySection.
+ * Affiche la carte complète du parcours du robot (02) et la barre de relecture interactive (03).
+ */
 interface RobotJourneySectionProps {
   journey: RobotJourney | null;
   trainingEpisodeJourney: RobotJourney | null;
@@ -39,12 +43,13 @@ interface RobotJourneySectionProps {
 }
 
 const ACTION_LABELS: Record<Action, string> = {
-  H: 'Up (H)',
-  B: 'Down (B)',
-  G: 'Left (G)',
-  D: 'Right (D)',
+  H: 'Haut (H)',
+  B: 'Bas (B)',
+  G: 'Gauche (G)',
+  D: 'Droite (D)',
 };
 
+/** Affiche la flèche directionnelle correspondant à une action H, B, G ou D. */
 function ActionArrow({ action, className }: { action: Action; className?: string }) {
   switch (action) {
     case 'H':
@@ -58,6 +63,11 @@ function ActionArrow({ action, className }: { action: Action; className?: string
   }
 }
 
+/**
+ * Section interactive regroupant :
+ * - Feature 1 : Carte du parcours du robot (grille 10x10, étapes numérotées, flèches et liste des coordonnées).
+ * - Feature 2 : Chronologie et relecture pas à pas sans modifier la Q-table apprise.
+ */
 export function RobotJourneySection({
   journey,
   trainingEpisodeJourney,
@@ -80,7 +90,7 @@ export function RobotJourneySection({
   const totalSteps = journey ? journey.steps.length : 0;
   const clampedStep = Math.max(0, Math.min(replayStep, totalSteps));
 
-  // Replay timer — never modifies Q-table, purely drives timeline index
+  // Minuterie de relecture : pilote uniquement l'indice temporel sans jamais altérer la Q-table
   useEffect(() => {
     if (!isPlaying || !journey || totalSteps === 0) return;
 
@@ -92,7 +102,7 @@ export function RobotJourneySection({
     return () => window.clearInterval(timer);
   }, [isPlaying, journey, totalSteps, playbackSpeed, clampedStep, onChangeReplayStep]);
 
-  // Stop playback automatically at end of journey
+  // Arrête automatiquement la lecture lorsque la dernière étape du parcours est atteinte
   useEffect(() => {
     if (isPlaying && totalSteps > 0 && clampedStep >= totalSteps) {
       onSetIsPlaying(false);
@@ -105,7 +115,7 @@ export function RobotJourneySection({
     [strawberries, strawberriesEnabled],
   );
 
-  // Build map of cell -> step numbers & directional action up to current replay step
+  // Construit les ensembles de cellules visitées, numéros d'étapes et directions jusqu'à l'étape courante
   const {
     visitedUpToStep,
     allVisitedInJourney,
@@ -198,17 +208,17 @@ export function RobotJourneySection({
 
   return (
     <div className="space-y-12">
-      {/* Feature 1: Robot Journey Map */}
+      {/* Fonctionnalité 1 : Carte du parcours du robot */}
       <div id="robot-journey" className="scroll-mt-20 space-y-6">
         <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 pb-5 border-b border-slate-200">
           <div>
             <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 [text-wrap:balance]">
-              02. Robot Journey Map
+              02. Parcours du robot
             </h2>
             <p className="mt-2 text-base text-slate-600 max-w-2xl">
-              Inspect every numbered movement, directional arrow, and visited coordinate from{' '}
-              <span className="font-mono text-slate-800">P({startPos[0]},{startPos[1]})</span> to{' '}
-              <span className="font-mono text-slate-800">P({goalPos[0]},{goalPos[1]})</span>. Select any step to highlight its position on the grid.
+              Visualisez chaque déplacement numéroté, les flèches de direction et les coordonnées visitées entre{' '}
+              <span className="font-mono text-slate-800">P({startPos[0]},{startPos[1]})</span> et{' '}
+              <span className="font-mono text-slate-800">P({goalPos[0]},{goalPos[1]})</span>. Cliquez sur une étape pour la mettre en évidence sur la carte.
             </p>
           </div>
 
@@ -223,7 +233,7 @@ export function RobotJourneySection({
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                Learned Policy Path
+                Trajectoire apprise
               </button>
               <button
                 type="button"
@@ -235,7 +245,7 @@ export function RobotJourneySection({
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                Last Training Episode
+                Dernier épisode d&apos;entraînement
               </button>
             </div>
           </div>
@@ -244,10 +254,10 @@ export function RobotJourneySection({
         {!journey ? (
           <div className="bg-white border border-slate-200 rounded-xl p-8 text-center space-y-3">
             <p className="text-sm font-semibold text-slate-900">
-              No Recorded Robot Journey Yet
+              Aucun parcours enregistré pour le moment
             </p>
             <p className="text-xs text-slate-600 max-w-lg mx-auto">
-              Run Q-learning training first so the agent learns a trajectory from Start to Goal, then explore every numbered step and replay the route here.
+              Lancez d&apos;abord l&apos;entraînement Q-Learning afin que l&apos;agent apprenne un trajet entre le départ et la destination, puis inspectez chaque étape ici.
             </p>
             <button
               type="button"
@@ -255,17 +265,17 @@ export function RobotJourneySection({
               onClick={onStartTraining}
               className="mt-2 inline-flex items-center justify-center px-4 py-2 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 disabled:opacity-50 rounded-lg transition-colors cursor-pointer min-h-[40px]"
             >
-              Start Training Now
+              Démarrer l&apos;entraînement
             </button>
           </div>
         ) : (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-            {/* Left: 10x10 Complete Journey Map */}
+            {/* Gauche : Carte complète 10x10 du parcours */}
             <div className="lg:col-span-7 bg-white border border-slate-200 rounded-xl p-5 sm:p-6 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
                 <span className="font-semibold text-slate-900">{journey.label}</span>
                 <span className="font-mono tabular-nums">
-                  Step {clampedStep} / {totalSteps} · Current: P({currentRobotPos[0]},{currentRobotPos[1]})
+                  Étape {clampedStep} / {totalSteps} · Position : P({currentRobotPos[0]},{currentRobotPos[1]})
                 </span>
               </div>
 
@@ -315,7 +325,7 @@ export function RobotJourneySection({
                         key={key}
                         type="button"
                         onClick={jumpToCellStep}
-                        title={`P(${x},${y})${stepNums.length ? ` · Steps: #${stepNums.join(', #')}` : ''}`}
+                        title={`P(${x},${y})${stepNums.length ? ` · Étapes : #${stepNums.join(', #')}` : ''}`}
                         className={`relative flex flex-col items-center justify-center rounded border text-[10px] font-mono tabular-nums select-none transition-colors ${cellCls} ${
                           stepNums.length > 0 || isStart ? 'cursor-pointer' : 'cursor-default'
                         }`}
@@ -358,7 +368,7 @@ export function RobotJourneySection({
 
                         {isCurrentRobot && (
                           <span
-                            aria-label="Current robot position"
+                            aria-label="Position actuelle du robot"
                             className="absolute inset-0 m-auto w-5 h-5 rounded-full bg-amber-400/90 border-2 border-slate-900 shadow-sm pointer-events-none z-10"
                           />
                         )}
@@ -367,7 +377,7 @@ export function RobotJourneySection({
                   })}
                 </div>
 
-                {/* Complete trajectory route polyline */}
+                {/* Tracé vectoriel continu de la trajectoire complète */}
                 {journey.positions.length >= 2 && (
                   <svg
                     viewBox="0 0 100 100"
@@ -405,27 +415,27 @@ export function RobotJourneySection({
 
               <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-200 text-xs text-slate-500">
                 <span>
-                  Blue: Visited in replay · Pale Sky: Upcoming on route · White: Unvisited · Slate: Obstacle
+                  Bleu : visité · Bleu clair : suite du trajet · Blanc : non visité · Gris foncé : obstacle
                 </span>
                 <span className="font-mono tabular-nums">
-                  Unique cells: {journey.uniqueVisitedCells}
+                  Cellules uniques : {journey.uniqueVisitedCells}
                 </span>
               </div>
             </div>
 
-            {/* Right: Numbered Step & Visited Coordinates List */}
+            {/* Droite : Liste interactive des étapes et coordonnées */}
             <div className="lg:col-span-5 bg-white border border-slate-200 rounded-xl overflow-hidden flex flex-col">
               <div className="p-4 border-b border-slate-200 flex items-center justify-between">
                 <div>
                   <h3 className="text-sm font-semibold text-slate-900">
-                    Step-by-Step Trajectory Coordinates
+                    Coordonnées étape par étape
                   </h3>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    Click any movement row to highlight its position on the map
+                    Cliquez sur une ligne pour cibler sa position sur la carte
                   </p>
                 </div>
                 <span className="font-mono text-xs tabular-nums text-slate-700">
-                  {totalSteps} steps
+                  {totalSteps} mouvements
                 </span>
               </div>
 
@@ -440,7 +450,7 @@ export function RobotJourneySection({
                     clampedStep === 0 ? 'bg-blue-50 text-blue-900 font-semibold' : 'hover:bg-slate-50 text-slate-700'
                   }`}
                 >
-                  <span>Step #0 · Start Position</span>
+                  <span>Étape #0 · Position de départ</span>
                   <span>P({startPos[0]},{startPos[1]})</span>
                 </button>
 
@@ -487,22 +497,22 @@ export function RobotJourneySection({
         )}
       </div>
 
-      {/* Feature 2: Journey Timeline & Replay */}
+      {/* Fonctionnalité 2 : Relecture du parcours & chronologie interactive */}
       <div id="journey-replay" className="scroll-mt-20 bg-white border border-slate-200 rounded-xl p-6 space-y-5">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-slate-200">
           <div>
             <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900">
-              03. Journey Timeline &amp; Interactive Replay
+              03. Relecture du parcours et chronologie interactive
             </h2>
             <p className="text-sm text-slate-600 mt-1">
-              Scrub through the recorded robot journey step by step. Playback reads recorded transitions without modifying the learned Q-table.
+              Parcourez chaque mouvement enregistré du robot. La relecture lit l&apos;historique sans jamais modifier la Q-table apprise.
             </p>
           </div>
 
-          {/* Playback Speed selector */}
+          {/* Sélecteur de vitesse de lecture */}
           <div className="flex items-center gap-2 self-start md:self-auto">
             <span className="text-xs font-medium text-slate-600 whitespace-nowrap">
-              Playback Speed:
+              Vitesse de lecture :
             </span>
             <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
               {([0.5, 1, 2, 4] as const).map((spd) => (
@@ -523,7 +533,7 @@ export function RobotJourneySection({
           </div>
         </div>
 
-        {/* Playback Controls + Timeline Slider */}
+        {/* Contrôles de lecture et curseur temporel */}
         <div className="space-y-4">
           <div className="flex flex-wrap items-center gap-2.5">
             {!isPlaying ? (
@@ -534,7 +544,7 @@ export function RobotJourneySection({
                 className="inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 disabled:opacity-50 rounded-lg transition-colors min-h-[40px] cursor-pointer whitespace-nowrap"
               >
                 <Play className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>{clampedStep > 0 && clampedStep < totalSteps ? 'Resume' : 'Play'}</span>
+                <span>{clampedStep > 0 && clampedStep < totalSteps ? 'Reprendre' : 'Lire'}</span>
               </button>
             ) : (
               <button
@@ -554,7 +564,7 @@ export function RobotJourneySection({
               className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 disabled:opacity-50 border border-slate-200 rounded-lg transition-colors min-h-[40px] cursor-pointer whitespace-nowrap"
             >
               <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Restart</span>
+              <span>Redémarrer</span>
             </button>
 
             <button
@@ -564,7 +574,7 @@ export function RobotJourneySection({
               className="inline-flex items-center justify-center gap-1 px-3 py-2 text-xs font-medium text-slate-700 bg-white hover:bg-slate-50 disabled:opacity-50 border border-slate-300 rounded-lg transition-colors min-h-[40px] cursor-pointer whitespace-nowrap"
             >
               <ChevronLeft className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Previous Step</span>
+              <span>Étape précédente</span>
             </button>
 
             <button
@@ -573,7 +583,7 @@ export function RobotJourneySection({
               onClick={handleNext}
               className="inline-flex items-center justify-center gap-1 px-3 py-2 text-xs font-medium text-slate-700 bg-white hover:bg-slate-50 disabled:opacity-50 border border-slate-300 rounded-lg transition-colors min-h-[40px] cursor-pointer whitespace-nowrap"
             >
-              <span>Next Step</span>
+              <span>Étape suivante</span>
               <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
             </button>
 
@@ -588,7 +598,7 @@ export function RobotJourneySection({
                   onSetIsPlaying(false);
                   onChangeReplayStep(Number(e.target.value));
                 }}
-                aria-label="Journey timeline slider"
+                aria-label="Curseur chronologique du parcours"
                 className="w-full accent-blue-700 cursor-pointer"
               />
               <span className="font-mono text-xs tabular-nums text-slate-700 whitespace-nowrap">
@@ -597,16 +607,16 @@ export function RobotJourneySection({
             </div>
           </div>
 
-          {/* Current Step Details Strip */}
+          {/* Fiche détaillée de l'étape sélectionnée */}
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 pt-3 border-t border-slate-100">
             <div className="bg-slate-50 border border-slate-200 rounded-lg p-3">
-              <p className="text-[11px] text-slate-500">Step Number</p>
+              <p className="text-[11px] text-slate-500">Numéro d&apos;étape</p>
               <p className="mt-1 font-mono text-sm font-bold tabular-nums text-slate-900">
                 #{clampedStep}
               </p>
             </div>
             <div className="bg-slate-50 border border-slate-200 rounded-lg p-3">
-              <p className="text-[11px] text-slate-500">Previous Position</p>
+              <p className="text-[11px] text-slate-500">Position précédente</p>
               <p className="mt-1 font-mono text-sm font-bold tabular-nums text-slate-900">
                 {activeStepRecord
                   ? `P(${activeStepRecord.from[0]},${activeStepRecord.from[1]})`
@@ -614,25 +624,25 @@ export function RobotJourneySection({
               </p>
             </div>
             <div className="bg-slate-50 border border-slate-200 rounded-lg p-3">
-              <p className="text-[11px] text-slate-500">Current Position</p>
+              <p className="text-[11px] text-slate-500">Position actuelle</p>
               <p className="mt-1 font-mono text-sm font-bold tabular-nums text-blue-700">
                 P({currentRobotPos[0]},{currentRobotPos[1]})
               </p>
             </div>
             <div className="bg-slate-50 border border-slate-200 rounded-lg p-3">
-              <p className="text-[11px] text-slate-500">Action Performed</p>
+              <p className="text-[11px] text-slate-500">Action exécutée</p>
               <p className="mt-1 font-mono text-sm font-bold text-slate-900">
-                {activeStepRecord ? ACTION_LABELS[activeStepRecord.action] : 'Initial'}
+                {activeStepRecord ? ACTION_LABELS[activeStepRecord.action] : 'Départ'}
               </p>
             </div>
             <div className="bg-slate-50 border border-slate-200 rounded-lg p-3">
-              <p className="text-[11px] text-slate-500">Immediate Reward</p>
+              <p className="text-[11px] text-slate-500">Récompense immédiate</p>
               <p className="mt-1 font-mono text-sm font-bold tabular-nums text-emerald-700">
                 {activeStepRecord ? `+${activeStepRecord.immediateReward.toFixed(3)}` : '0.000'}
               </p>
             </div>
             <div className="bg-slate-50 border border-slate-200 rounded-lg p-3">
-              <p className="text-[11px] text-slate-500">Cumulative Reward</p>
+              <p className="text-[11px] text-slate-500">Récompense cumulée</p>
               <p className="mt-1 font-mono text-sm font-bold tabular-nums text-slate-900">
                 {activeStepRecord ? activeStepRecord.cumulativeReward.toFixed(2) : '0.00'}
               </p>

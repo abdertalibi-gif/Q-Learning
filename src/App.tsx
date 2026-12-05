@@ -1,3 +1,21 @@
+/**
+ * @file App.tsx
+ * @description Composant racine de la plateforme interactive GridPath —
+ * Planification autonome de trajectoire par Q-Learning sur grille 10×10.
+ *
+ * Responsabilités principales :
+ * - Piloter le moteur Q-Learning (`GridEnvironment` et `QLearningAgent`) en
+ *   synchronisant les contrôles temps réel (Démarrer, Pause, Réinitialiser,
+ *   Trajectoire apprise, Lancer le robot, Avancer d'un pas).
+ * - Gérer l'éditeur interactif d'environnement (obstacles, Départ S, Arrivée G,
+ *   scénarios de labyrinthe et système optionnel de fraises bonus).
+ * - Orchestrer l'affichage des 10 modules pédagogiques et analytiques :
+ *   Vue d'ensemble, Éditeur & Entraînement, Parcours du robot, Relecture,
+ *   Analyse des décisions, Statistiques & Carte de chaleur, Comparaison BFS,
+ *   Historique des expériences, Rapports PDF/CSV/JSON, Explorateur Q-Table et
+ *   Référence Bellman.
+ */
+
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
@@ -48,68 +66,92 @@ import { PathComparisonSection } from './components/PathComparisonSection';
 import { ExperimentsAndReports } from './components/ExperimentsAndReports';
 import { LearnHowRobotThinks } from './components/LearnHowRobotThinks';
 
+/** États internes de la simulation (conservés pour cohérence avec Python). */
 type SimStatus = 'Ready' | 'Training' | 'Paused' | 'Finished';
+
+/** Traduction française des statuts internes pour l'affichage utilisateur. */
+const STATUT_FR: Record<SimStatus, string> = {
+  Ready: 'Prêt',
+  Training: 'Entraînement en cours',
+  Paused: 'En pause',
+  Finished: 'Terminé',
+};
+
+/** Modes d'édition disponibles lors d'un clic sur une cellule de la grille 10×10. */
 type GridEditMode = 'obstacle' | 'start' | 'goal' | 'strawberry';
 
 const EXPERIMENTS_STORAGE_KEY = 'gridpath_experiments_v1';
 
+/** Trajectoire optimale de démonstration sur la grille de référence du professeur. */
 const HERO_SAMPLE_PATH: Position[] = [
   [0, 0], [1, 0], [2, 0], [2, 1], [2, 2], [3, 2], [4, 2], [4, 3], [4, 4],
   [5, 4], [6, 4], [7, 4], [7, 5], [7, 6], [8, 6], [8, 7], [8, 8], [9, 8], [9, 9],
 ];
 
+/** Liens du répertoire des 10 sections du laboratoire. */
 const LAB_SECTION_LINKS = [
-  { href: '#overview', label: 'Overview' },
-  { href: '#environment', label: 'Environment' },
-  { href: '#training', label: 'Training' },
-  { href: '#robot-journey', label: 'Robot Journey' },
-  { href: '#journey-replay', label: 'Journey Replay' },
-  { href: '#decision-inspector', label: 'Decision Inspector' },
-  { href: '#analytics', label: 'Analytics' },
-  { href: '#experiments', label: 'Experiments' },
-  { href: '#algorithm', label: 'Algorithm' },
-  { href: '#reports', label: 'Reports' },
+  { href: '#overview', label: "Vue d'ensemble" },
+  { href: '#environment', label: 'Environnement' },
+  { href: '#training', label: 'Entraînement' },
+  { href: '#robot-journey', label: 'Parcours du robot' },
+  { href: '#journey-replay', label: 'Relecture du parcours' },
+  { href: '#decision-inspector', label: 'Analyse des décisions' },
+  { href: '#analytics', label: 'Analyses et statistiques' },
+  { href: '#experiments', label: 'Expériences' },
+  { href: '#algorithm', label: 'Algorithme' },
+  { href: '#reports', label: 'Rapports' },
 ];
 
+/** Présentation des modules Python constituant l'architecture de référence. */
 const REPOSITORY_MODULES = [
   {
     file: 'main.py',
-    role: 'Entry Point & Hyperparameters',
-    summary: 'Initializes GridEnvironment and QLearningAgent (α = 0.7, γ = 0.8, 300 episodes, seed = 42) and starts Pygame.',
+    role: "Point d'entrée et hyperparamètres",
+    summary:
+      "Initialise GridEnvironment et QLearningAgent (α = 0,7, γ = 0,8, 300 épisodes, graine = 42) puis lance l'interface graphique Pygame.",
   },
   {
     file: 'environment.py',
-    role: '10×10 Grid, Editor & Strawberries',
-    summary: 'Manages P(x, y), valid directional actions (H, B, G, D), BFS reachability, Euclidean rewards, presets, and optional strawberry bonuses.',
+    role: 'Grille 10×10, éditeur et fraises',
+    summary:
+      "Gère les coordonnées P(x, y), les actions valides (H, B, G, D), l'accessibilité BFS, les récompenses euclidiennes, les labyrinthes et les fraises bonus optionnelles.",
   },
   {
     file: 'q_learning.py',
-    role: 'Bellman Q-Table & Journey Recording',
-    summary: 'Implements Q(s,a) ← Q(s,a) + α[R + γ max Q(s′,a′) − Q(s,a)], seeded PRNG, episode history, snapshots, BFS verifier, and immutable journey records.',
+    role: 'Q-Table de Bellman et journalisation',
+    summary:
+      'Implémente Q(s,a) ← Q(s,a) + α[R + γ max Q(s′,a′) − Q(s,a)], le générateur aléatoire à graine fixe, l’historique, les instantanés et la comparaison BFS.',
   },
   {
     file: 'visualization.py',
-    role: 'Pygame Laboratory Interface',
-    summary: 'Renders the 10×10 grid, interactive obstacle/strawberry editing, Q-value/policy overlay, step-by-step playback, and live telemetry.',
+    role: 'Interface graphique Pygame',
+    summary:
+      'Affiche la grille 10×10, l’édition interactive des obstacles et fraises, la surcouche Q/politique, le mode pas à pas et la télémétrie en direct.',
   },
   {
     file: 'test_project.py',
-    role: 'Comprehensive Unit Test Suite',
-    summary: 'Verifies grid invariants, BFS reachability, Bellman updates, reproducibility, loop prevention, strawberries, journey recording, and Pygame controls.',
+    role: 'Suite complète de tests unitaires',
+    summary:
+      'Vérifie les invariants de grille, la détection BFS, les mises à jour de Bellman, la reproductibilité, la prévention de boucles et les contrôles Pygame.',
   },
 ];
 
+/** Raccourcis clavier disponibles dans la version bureau Pygame. */
 const KEYBOARD_SHORTCUTS = [
-  { key: 'Space', action: 'Start or pause training' },
-  { key: 'R', action: 'Reset Q-table and robot' },
-  { key: 'P', action: 'Show learned path' },
-  { key: 'Enter', action: 'Run robot animation' },
-  { key: 'S', action: 'Step robot forward (+1)' },
-  { key: 'V', action: 'Toggle Q-values & policy' },
-  { key: 'F', action: 'Toggle strawberry bonus' },
-  { key: 'Esc / Q', action: 'Close Pygame window' },
+  { key: 'Espace', action: "Démarrer ou mettre en pause l'entraînement" },
+  { key: 'R', action: 'Réinitialiser la Q-table et le robot' },
+  { key: 'P', action: 'Afficher la trajectoire apprise' },
+  { key: 'Entrée', action: "Lancer l'animation du robot" },
+  { key: 'S', action: "Avancer le robot d'un pas (+1)" },
+  { key: 'V', action: 'Afficher / masquer les valeurs Q et la politique' },
+  { key: 'F', action: 'Activer / désactiver le système bonus Fraises' },
+  { key: 'Échap / Q', action: 'Fermer proprement la fenêtre Pygame' },
 ];
 
+/**
+ * Charge les expériences sauvegardées dans `localStorage` en tolérant les erreurs
+ * de stockage ou les données corrompues.
+ */
 function loadStoredExperiments(): SavedExperiment[] {
   try {
     const raw = window.localStorage.getItem(EXPERIMENTS_STORAGE_KEY);
@@ -121,25 +163,29 @@ function loadStoredExperiments(): SavedExperiment[] {
   }
 }
 
+/**
+ * Composant principal orchestrant la simulation Q-Learning, l'éditeur
+ * interactif et les modules d'analyse du parcours.
+ */
 export default function App() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [heroShowPath, setHeroShowPath] = useState(true);
 
-  // Configurable environment state
+  // État configurable de l'environnement 10×10
   const [startPos, setStartPos] = useState<Position>(START_POS);
   const [goalPos, setGoalPos] = useState<Position>(GOAL_POS);
   const [obstacles, setObstacles] = useState<Position[]>(DEFAULT_OBSTACLES);
   const [selectedPreset, setSelectedPreset] = useState<MazePresetKey>('default');
   const [editMode, setEditMode] = useState<GridEditMode>('obstacle');
 
-  // Optional Strawberry Bonus Reward System
+  // Système optionnel de récompenses bonus « Fraises »
   const [strawberriesEnabled, setStrawberriesEnabled] = useState(false);
   const [strawberries, setStrawberries] = useState<Position[]>(DEFAULT_STRAWBERRIES);
   const [strawberryReward, setStrawberryReward] = useState(2.0);
   const [collectedStrawberries, setCollectedStrawberries] = useState<string[]>([]);
   const [bonusEarned, setBonusEarned] = useState(0);
 
-  // Configurable RL Hyperparameters
+  // Hyperparamètres configurables du Q-Learning
   const [alpha, setAlpha] = useState(0.7);
   const [gamma, setGamma] = useState(0.8);
   const [initialEpsilon, setInitialEpsilon] = useState(1.0);
@@ -148,11 +194,11 @@ export default function App() {
   const [numEpisodes, setNumEpisodes] = useState(300);
   const [seedInput, setSeedInput] = useState<string>('42');
 
-  // Speed Controllers
+  // Contrôles de cadence d'entraînement et de vitesse d'animation
   const [trainingSpeed, setTrainingSpeed] = useState<number>(4);
   const [robotDelayMs, setRobotDelayMs] = useState<number>(150);
 
-  // Live simulation engine refs
+  // Références mutables du moteur de simulation (parité stricte avec Python)
   const envRef = useRef<GridEnvironment>(
     new GridEnvironment({
       start: START_POS,
@@ -175,7 +221,7 @@ export default function App() {
     }),
   );
 
-  // Synchronized UI state
+  // États React synchronisés avec le moteur
   const [status, setStatus] = useState<SimStatus>('Ready');
   const [episode, setEpisode] = useState(0);
   const [successfulEpisodes, setSuccessfulEpisodes] = useState(0);
@@ -206,11 +252,11 @@ export default function App() {
   const [animatingRobot, setAnimatingRobot] = useState(false);
   const [stepPlaybackIdx, setStepPlaybackIdx] = useState(0);
   const [feedback, setFeedback] = useState<{ text: string; isError: boolean }>({
-    text: 'Select Start Training to populate the 100 × 4 Q-table.',
+    text: "Cliquez sur « Démarrer l'entraînement » pour remplir la Q-table 100 × 4.",
     isError: false,
   });
 
-  // Journey, Replay & Experiments state
+  // États dédiés au parcours, à la relecture interactive et aux expériences sauvegardées
   const [learnedJourney, setLearnedJourney] = useState<RobotJourney | null>(null);
   const [trainingEpisodeJourney, setTrainingEpisodeJourney] = useState<RobotJourney | null>(null);
   const [replayedSavedExperiment, setReplayedSavedExperiment] = useState<SavedExperiment | null>(null);
@@ -221,11 +267,12 @@ export default function App() {
   const [experiments, setExperiments] = useState<SavedExperiment[]>(() => loadStoredExperiments());
   const hasAutoSavedRunRef = useRef(false);
 
+  // Persistance automatique de l'historique d'expériences dans localStorage
   useEffect(() => {
     try {
       window.localStorage.setItem(EXPERIMENTS_STORAGE_KEY, JSON.stringify(experiments));
     } catch {
-      // Ignore storage quota errors gracefully
+      // Ignore proprement un éventuel dépassement de quota localStorage
     }
   }, [experiments]);
 
@@ -253,6 +300,7 @@ export default function App() {
     [learnedPath, showPath],
   );
 
+  // Vérification en temps réel de l'accessibilité BFS entre S et G
   const isGoalReachable = useMemo(() => {
     const checkEnv = new GridEnvironment({
       start: startPos,
@@ -262,6 +310,7 @@ export default function App() {
     return checkEnv.isGoalReachable();
   }, [startPos, goalPos, obstacles]);
 
+  // Calcul des politiques optimales locales π*(s) sur l'ensemble des 100 cellules
   const { cellPolicies, maxGridQ } = useMemo(() => {
     const pureEnv = new GridEnvironment({
       start: startPos,
@@ -290,6 +339,10 @@ export default function App() {
     return cellPolicies[idx] ?? null;
   }, [cellPolicies, inspectedCell]);
 
+  /**
+   * Capture une copie complète et immuable de l'expérience courante
+   * (hyperparamètres, courbe d'épisodes, Q-table, carte de visites et parcours).
+   */
   const createExperimentSnapshot = useCallback((): SavedExperiment => {
     const agent = agentRef.current;
     const env = envRef.current;
@@ -299,7 +352,7 @@ export default function App() {
     const evaluation = evaluatePath(
       env,
       pathRes.isValid ? pathRes.path : [],
-      'Learned',
+      'Trajectoire apprise',
       bfsLen,
     );
     const journey = agent.recordLearnedJourney();
@@ -322,7 +375,7 @@ export default function App() {
       isPathValid: evaluation.isValid && evaluation.reachesGoal,
       isPathOptimalVerified: evaluation.isVerifiedOptimal,
       trainingDurationMs: agent.trainingDurationMs,
-      presetName: MAZE_PRESETS[selectedPreset]?.label ?? 'Custom',
+      presetName: MAZE_PRESETS[selectedPreset]?.label ?? 'Personnalisé',
       environment: {
         start: [...startPos] as Position,
         goal: [...goalPos] as Position,
@@ -347,6 +400,7 @@ export default function App() {
     strawberryReward,
   ]);
 
+  /** Synchronise les états React d'affichage avec l'agent et l'environnement actifs. */
   const syncFromEngine = useCallback(() => {
     const agent = agentRef.current;
     const env = envRef.current;
@@ -376,6 +430,10 @@ export default function App() {
     }
   }, []);
 
+  /**
+   * Reconstruit entièrement `GridEnvironment` et `QLearningAgent` lors d'un
+   * changement d'environnement, d'hyperparamètres ou d'une réinitialisation.
+   */
   const rebuildEngine = useCallback(
     (overrides?: {
       nextStart?: Position;
@@ -454,12 +512,12 @@ export default function App() {
 
       if (!nextEnv.isGoalReachable()) {
         setFeedback({
-          text: `Goal P(${g[0]},${g[1]}) is unreachable from P(${s[0]},${s[1]}). Remove blocking obstacles.`,
+          text: `La cible P(${g[0]},${g[1]}) est inaccessible depuis P(${s[0]},${s[1]}). Retirez des obstacles bloquants.`,
           isError: true,
         });
       } else {
         setFeedback({
-          text: overrides?.message ?? `Q-table cleared and robot returned to P(${s[0]},${s[1]}).`,
+          text: overrides?.message ?? `Q-table réinitialisée et robot replacé en P(${s[0]},${s[1]}).`,
           isError: false,
         });
       }
@@ -481,7 +539,7 @@ export default function App() {
     ],
   );
 
-  // Training loop (non-blocking interval)
+  // Boucle d'entraînement non bloquante (exécute `trainingSpeed` épisodes par tic)
   useEffect(() => {
     if (status !== 'Training') return;
 
@@ -513,12 +571,12 @@ export default function App() {
           setLearnedPath(result.path);
           setShowPath(true);
           setFeedback({
-            text: `Training complete (${agent.currentEpisode} episodes, ${agent.successRate.toFixed(1)}% success). ${result.message}`,
+            text: `Entraînement terminé (${agent.currentEpisode} épisodes, ${agent.successRate.toFixed(1)}% de réussite). ${result.message}`,
             isError: false,
           });
         } else {
           setFeedback({
-            text: `Training complete. ${result.message}`,
+            text: `Entraînement terminé. ${result.message}`,
             isError: true,
           });
         }
@@ -534,7 +592,7 @@ export default function App() {
     return () => window.clearInterval(timer);
   }, [status, trainingSpeed, syncFromEngine, createExperimentSnapshot]);
 
-  // Smooth robot path animation loop on simulation grid
+  // Boucle d'animation fluide du robot le long de la trajectoire apprise
   useEffect(() => {
     if (!animatingRobot || learnedPath.length === 0) return;
 
@@ -559,7 +617,7 @@ export default function App() {
       } else {
         setAnimatingRobot(false);
         setFeedback({
-          text: `Goal P(${goalPos[0]},${goalPos[1]}) reached in ${learnedPath.length - 1} moves.`,
+          text: `Cible P(${goalPos[0]},${goalPos[1]}) atteinte en ${learnedPath.length - 1} déplacements.`,
           isError: false,
         });
         window.clearInterval(timer);
@@ -569,12 +627,13 @@ export default function App() {
     return () => window.clearInterval(timer);
   }, [animatingRobot, learnedPath, robotDelayMs, goalPos, stepPlaybackIdx]);
 
+  /** Démarre ou reprend l'entraînement après vérification d'accessibilité BFS. */
   const handleStartTraining = () => {
     const env = envRef.current;
     const agent = agentRef.current;
     if (!env.isGoalReachable()) {
       setFeedback({
-        text: `Goal P(${goalPos[0]},${goalPos[1]}) is blocked by obstacles. Remove a blocking cell to train.`,
+        text: `La cible P(${goalPos[0]},${goalPos[1]}) est bloquée par des obstacles. Retirez un obstacle pour entraîner l'agent.`,
         isError: true,
       });
       return;
@@ -582,7 +641,7 @@ export default function App() {
     if (agent.trainingFinished) {
       setStatus('Finished');
       setFeedback({
-        text: `All ${agent.currentEpisode} episodes completed. Press Reset to train from scratch.`,
+        text: `Les ${agent.currentEpisode} épisodes sont terminés. Cliquez sur « Réinitialiser » pour relancer un apprentissage complet.`,
         isError: false,
       });
       return;
@@ -590,31 +649,37 @@ export default function App() {
     setAnimatingRobot(false);
     setStatus('Training');
     setFeedback({
-      text: `Training with α=${agent.alpha.toFixed(2)}, γ=${agent.gamma.toFixed(2)}, seed=${agent.seed ?? 'random'}...`,
+      text: `Entraînement en cours avec α=${agent.alpha.toFixed(2)}, γ=${agent.gamma.toFixed(2)}, graine=${agent.seed ?? 'aléatoire'}...`,
       isError: false,
     });
   };
 
+  /** Met en pause l'entraînement ou l'animation du robot sans perdre la Q-table. */
   const handlePauseTraining = () => {
     if (status === 'Training' || animatingRobot) {
       if (status === 'Training') {
         setStatus('Paused');
       }
       setAnimatingRobot(false);
-      setFeedback({ text: 'Simulation paused. Select Start Training to resume.', isError: false });
+      setFeedback({
+        text: "Simulation mise en pause. Cliquez sur « Démarrer l'entraînement » pour reprendre.",
+        isError: false,
+      });
     }
   };
 
+  /** Réinitialise la Q-table à zéro et replace le robot sur la case Départ. */
   const handleReset = () => {
     rebuildEngine();
   };
 
+  /** Extrait et trace sur la grille le chemin optimal issu de la Q-table courante. */
   const handleShowLearnedPath = () => {
     const env = envRef.current;
     const agent = agentRef.current;
     if (!env.isGoalReachable()) {
       setFeedback({
-        text: `Goal P(${goalPos[0]},${goalPos[1]}) is unreachable with the current obstacle layout.`,
+        text: `La cible P(${goalPos[0]},${goalPos[1]}) est inaccessible avec cette disposition d'obstacles.`,
         isError: true,
       });
       return;
@@ -639,12 +704,13 @@ export default function App() {
     }
   };
 
+  /** Lance l'animation complète du robot de S jusqu'à G le long du chemin appris. */
   const handleRunRobot = () => {
     const env = envRef.current;
     const agent = agentRef.current;
     if (!env.isGoalReachable()) {
       setFeedback({
-        text: `Goal P(${goalPos[0]},${goalPos[1]}) is unreachable with the current obstacle layout.`,
+        text: `La cible P(${goalPos[0]},${goalPos[1]}) est inaccessible avec cette disposition d'obstacles.`,
         isError: true,
       });
       return;
@@ -669,7 +735,7 @@ export default function App() {
       }
       setAnimatingRobot(true);
       setFeedback({
-        text: 'Animating robot along greedy Q-table trajectory...',
+        text: 'Déplacement du robot le long de la trajectoire gloutonne apprise...',
         isError: false,
       });
     } else {
@@ -678,12 +744,13 @@ export default function App() {
     }
   };
 
+  /** Fait avancer manuellement le robot d'une seule case sur le chemin appris. */
   const handleStepRobot = () => {
     const env = envRef.current;
     const agent = agentRef.current;
     if (!env.isGoalReachable()) {
       setFeedback({
-        text: `Goal P(${goalPos[0]},${goalPos[1]}) is unreachable with the current obstacle layout.`,
+        text: `La cible P(${goalPos[0]},${goalPos[1]}) est inaccessible avec cette disposition d'obstacles.`,
         isError: true,
       });
       return;
@@ -727,17 +794,21 @@ export default function App() {
         setBonusEarned(env.episodeBonusReward);
       }
       setFeedback({
-        text: `Step ${nextIdx} / ${activePath.length - 1}: Robot at P(${nextCell[0]},${nextCell[1]}).`,
+        text: `Pas ${nextIdx} / ${activePath.length - 1} : robot en P(${nextCell[0]},${nextCell[1]}).`,
         isError: false,
       });
     } else {
       setFeedback({
-        text: `Goal P(${goalPos[0]},${goalPos[1]}) already reached in ${activePath.length - 1} moves.`,
+        text: `Cible P(${goalPos[0]},${goalPos[1]}) déjà atteinte en ${activePath.length - 1} déplacements.`,
         isError: false,
       });
     }
   };
 
+  /**
+   * Gère l'édition interactive d'une cellule (obstacle, départ, arrivée ou fraise)
+   * en empêchant tout conflit sur les positions S et G.
+   */
   const handleGridCellClick = (x: number, y: number) => {
     if (status === 'Training' || animatingRobot) return;
     const key = `${x},${y}`;
@@ -756,12 +827,12 @@ export default function App() {
       rebuildEngine({
         nextObstacles,
         nextStrawberries,
-        message: `${isObs ? 'Removed' : 'Added'} obstacle at P(${x},${y}).`,
+        message: `Obstacle ${isObs ? 'retiré' : 'ajouté'} en P(${x},${y}).`,
       });
     } else if (editMode === 'start') {
       if (isGoal || isObs) {
         setFeedback({
-          text: 'Start cannot be placed on an obstacle or the Goal cell.',
+          text: 'Le départ S ne peut pas être placé sur un obstacle ou sur la cible G.',
           isError: true,
         });
         return;
@@ -774,12 +845,12 @@ export default function App() {
       rebuildEngine({
         nextStart,
         nextStrawberries,
-        message: `Moved Start S to P(${x},${y}).`,
+        message: `Départ S déplacé en P(${x},${y}).`,
       });
     } else if (editMode === 'goal') {
       if (isStart || isObs) {
         setFeedback({
-          text: 'Goal cannot be placed on an obstacle or the Start cell.',
+          text: 'La cible G ne peut pas être placée sur un obstacle ou sur le départ S.',
           isError: true,
         });
         return;
@@ -792,13 +863,13 @@ export default function App() {
       rebuildEngine({
         nextGoal,
         nextStrawberries,
-        message: `Moved Goal G to P(${x},${y}).`,
+        message: `Cible G déplacée en P(${x},${y}).`,
       });
     } else if (editMode === 'strawberry') {
       if (!strawberriesEnabled) return;
       if (isStart || isGoal || isObs) {
         setFeedback({
-          text: 'Strawberries can only be placed on free cells.',
+          text: 'Les fraises bonus doivent être placées sur des cases libres.',
           isError: true,
         });
         return;
@@ -810,11 +881,12 @@ export default function App() {
       setStrawberries(nextStrawberries);
       rebuildEngine({
         nextStrawberries,
-        message: `${exists ? 'Removed' : 'Placed'} strawberry at P(${x},${y}).`,
+        message: `Fraise ${exists ? 'retirée' : 'placée'} en P(${x},${y}).`,
       });
     }
   };
 
+  /** Charge un scénario de labyrinthe prédéfini. */
   const handleSelectPreset = (presetKey: MazePresetKey) => {
     setSelectedPreset(presetKey);
     const presetObs = MAZE_PRESETS[presetKey].obstacles.filter(
@@ -827,10 +899,11 @@ export default function App() {
     rebuildEngine({
       nextObstacles: presetObs,
       nextStrawberries,
-      message: `Loaded preset: ${MAZE_PRESETS[presetKey].label}.`,
+      message: `Scénario chargé : ${MAZE_PRESETS[presetKey].label}.`,
     });
   };
 
+  /** Restaure strictement la grille de référence du professeur : P(0,0) -> P(9,9), 6 obstacles. */
   const handleRestoreProfessorDefault = () => {
     setStartPos(START_POS);
     setGoalPos(GOAL_POS);
@@ -845,10 +918,11 @@ export default function App() {
       nextObstacles: DEFAULT_OBSTACLES,
       nextStrawberriesEnabled: false,
       nextStrawberries: DEFAULT_STRAWBERRIES,
-      message: 'Restored original professor environment: P(0,0) to P(9,9), 6 default obstacles.',
+      message: "Environnement par défaut du professeur restauré : P(0,0) vers P(9,9), 6 obstacles d'origine.",
     });
   };
 
+  /** Active ou désactive les récompenses bonus optionnelles « Fraises ». */
   const handleToggleStrawberries = () => {
     const next = !strawberriesEnabled;
     setStrawberriesEnabled(next);
@@ -858,8 +932,8 @@ export default function App() {
     rebuildEngine({
       nextStrawberriesEnabled: next,
       message: next
-        ? `Strawberry Bonus enabled (+${strawberryReward.toFixed(1)} per unique berry per episode).`
-        : 'Strawberry Bonus disabled (standard professor reward mode).',
+        ? `Système bonus Fraises activé (+${strawberryReward.toFixed(1)} par fraise collectée une fois par épisode).`
+        : 'Système bonus Fraises désactivé (mode de récompense strict du professeur).',
     });
   };
 
@@ -870,7 +944,7 @@ export default function App() {
     setStrawberries(validDefaults);
     rebuildEngine({
       nextStrawberries: validDefaults,
-      message: 'Strawberries reset to default positions.',
+      message: 'Fraises replacées sur leurs coordonnées par défaut.',
     });
   };
 
@@ -892,7 +966,7 @@ export default function App() {
     setStrawberries(chosen);
     rebuildEngine({
       nextStrawberries: chosen,
-      message: `Repositioned ${chosen.length} strawberries on free cells.`,
+      message: `${chosen.length} fraises repositionnées aléatoirement sur des cases libres.`,
     });
   };
 
@@ -901,7 +975,7 @@ export default function App() {
     const saved = createExperimentSnapshot();
     setExperiments((prev) => [saved, ...prev]);
     hasAutoSavedRunRef.current = true;
-    setFeedback({ text: `Saved experiment ${saved.id} to local history.`, isError: false });
+    setFeedback({ text: `Expérience ${saved.id} enregistrée dans l'historique local.`, isError: false });
   };
 
   const handleDeleteExperiment = (id: string) => {
@@ -914,7 +988,7 @@ export default function App() {
 
   const handleReplaySavedExperiment = (exp: SavedExperiment) => {
     if (!exp.journey) return;
-    // Replay strictly uses the saved journey record without altering live Q-table
+    // La relecture utilise uniquement l'enregistrement archivé sans modifier la Q-table en direct
     setReplayedSavedExperiment(exp);
     setJourneySource('saved_experiment');
     setReplayStep(0);
@@ -922,7 +996,7 @@ export default function App() {
     document.getElementById('robot-journey')?.scrollIntoView({ behavior: 'smooth' });
   };
 
-  // Active journey displayed in Journey Map, Timeline Replay, Decision Inspector & Journey Analytics
+  // Parcours actif affiché dans la carte, la chronologie, l'inspecteur et les analytiques
   const activeJourney: RobotJourney | null = useMemo(() => {
     if (journeySource === 'saved_experiment' && replayedSavedExperiment?.journey) {
       return replayedSavedExperiment.journey;
@@ -977,13 +1051,13 @@ export default function App() {
   const actionLabel = (action: Action) => {
     switch (action) {
       case 'H':
-        return 'Up (H)';
+        return 'Haut (H)';
       case 'B':
-        return 'Down (B)';
+        return 'Bas (B)';
       case 'G':
-        return 'Left (G)';
+        return 'Gauche (G)';
       case 'D':
-        return 'Right (D)';
+        return 'Droite (D)';
     }
   };
 
@@ -1004,7 +1078,7 @@ export default function App() {
     const ev = evaluatePath(
       envRef.current,
       learnedPath,
-      'Live',
+      'Direct',
       bfs.isValid ? bfs.path.length - 1 : -1,
     );
     return ev.isVerifiedOptimal;
@@ -1012,7 +1086,7 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col">
-      {/* Top Navigation Bar — 3-Zone Contract */}
+      {/* Barre de navigation supérieure à 3 zones */}
       <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-sm border-b border-slate-200 print:hidden">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-8">
           <a
@@ -1023,23 +1097,23 @@ export default function App() {
           </a>
 
           <nav
-            aria-label="Primary navigation"
+            aria-label="Navigation principale"
             className="hidden md:flex items-center gap-7 text-sm font-medium text-slate-600"
           >
             <a href="#overview" className="hover:text-slate-900 hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0">
-              Overview
+              Vue d&apos;ensemble
             </a>
             <a href="#environment" className="hover:text-slate-900 hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0">
-              Environment
+              Environnement
             </a>
             <a href="#robot-journey" className="hover:text-slate-900 hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0">
-              Robot Journey
+              Parcours du robot
             </a>
             <a href="#analytics" className="hover:text-slate-900 hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0">
-              Analytics
+              Analyses et statistiques
             </a>
             <a href="#reports" className="hover:text-slate-900 hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0">
-              Reports
+              Rapports
             </a>
           </nav>
 
@@ -1049,12 +1123,12 @@ export default function App() {
               onClick={() => scrollToSection('environment')}
               className="hidden sm:inline-flex items-center justify-center px-4 py-2 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-lg transition-colors whitespace-nowrap shrink-0 min-h-[40px] cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700"
             >
-              Try Simulation
+              Tester la simulation
             </button>
             <button
               type="button"
               onClick={() => setMobileMenuOpen((prev) => !prev)}
-              aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
+              aria-label={mobileMenuOpen ? 'Fermer le menu de navigation' : 'Ouvrir le menu de navigation'}
               aria-expanded={mobileMenuOpen}
               className="md:hidden inline-flex items-center justify-center w-11 h-11 rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
             >
@@ -1080,35 +1154,35 @@ export default function App() {
               onClick={() => scrollToSection('environment')}
               className="col-span-2 mt-2 inline-flex items-center justify-center px-4 py-2.5 text-sm font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-lg transition-colors min-h-[44px] cursor-pointer"
             >
-              Try Simulation
+              Tester la simulation
             </button>
           </div>
         )}
       </header>
 
       <main className="flex-1">
-        {/* Hero Section */}
+        {/* Section Vue d'ensemble (Hero) */}
         <section id="overview" className="scroll-mt-20 bg-white border-b border-slate-200 print:hidden">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-10 pb-12 lg:pt-16 lg:pb-16">
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-stretch">
               <div className="lg:col-span-6 flex flex-col justify-center">
                 <p className="text-sm font-medium text-slate-500">
-                  AI Robotics &amp; Reinforcement Learning Laboratory
+                  Laboratoire de robotique IA et apprentissage par renforcement
                   <span aria-hidden="true" className="mx-2 text-slate-300">·</span>
-                  10×10 Discrete Grid
+                  Grille discrète 10×10
                   <span aria-hidden="true" className="mx-2 text-slate-300">·</span>
-                  Python &amp; Browser Parity
+                  Parité Python et Navigateur
                 </p>
 
                 <h1 className="mt-4 text-[clamp(2.15rem,3.8vw,3.35rem)] font-bold tracking-tight leading-[1.08] text-slate-900 [text-wrap:balance]">
-                  Autonomous path planning, journey replay, and Q-learning analytics.
+                  Planification autonome de trajectoire, relecture et analytique Q-Learning.
                 </h1>
 
                 <p className="mt-5 text-base sm:text-lg leading-relaxed text-slate-600 max-w-xl">
-                  Observe how an autonomous robot learns an obstacle-free trajectory from{' '}
-                  <span className="font-mono text-slate-800">P(0,0)</span> to{' '}
-                  <span className="font-mono text-slate-800">P(9,9)</span>—then inspect every step,
-                  replay the journey, analyze heatmaps, compare paths, and export technical reports.
+                  Observez comment un robot autonome apprend un itinéraire sans obstacle de{' '}
+                  <span className="font-mono text-slate-800">P(0,0)</span> à{' '}
+                  <span className="font-mono text-slate-800">P(9,9)</span>, puis inspectez chaque décision,
+                  rejouez le parcours, analysez les cartes de chaleur et exportez vos rapports techniques.
                 </p>
 
                 <div className="mt-8 flex flex-wrap items-center gap-4">
@@ -1117,7 +1191,7 @@ export default function App() {
                     onClick={() => scrollToSection('environment')}
                     className="inline-flex items-center justify-center gap-2 px-6 py-3 text-sm font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-lg transition-colors whitespace-nowrap shrink-0 min-h-[44px] cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700"
                   >
-                    <span>Open Simulation Laboratory</span>
+                    <span>Ouvrir le laboratoire de simulation</span>
                     <ArrowRight className="w-4 h-4" aria-hidden="true" />
                   </button>
 
@@ -1125,7 +1199,7 @@ export default function App() {
                     href="#robot-journey"
                     className="inline-flex items-center justify-center px-3 py-2.5 text-sm font-medium text-slate-700 hover:text-slate-900 hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0 min-h-[44px]"
                   >
-                    Inspect Robot Journey
+                    Explorer le parcours du robot
                   </a>
                 </div>
               </div>
@@ -1135,10 +1209,10 @@ export default function App() {
                   <div className="flex items-center justify-between gap-4 pb-4 border-b border-slate-200">
                     <div>
                       <h2 className="text-sm font-semibold text-slate-900">
-                        Professor Reference Environment
+                        Environnement de référence du professeur
                       </h2>
                       <p className="text-xs text-slate-500 mt-0.5">
-                        S(0,0) to G(9,9) · 6 fixed obstacles
+                        S(0,0) vers G(9,9) · 6 obstacles fixes
                       </p>
                     </div>
                     <button
@@ -1146,7 +1220,7 @@ export default function App() {
                       onClick={() => setHeroShowPath((prev) => !prev)}
                       className="px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:border-slate-300 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                     >
-                      {heroShowPath ? 'Hide Optimal Trace' : 'Show Optimal Trace'}
+                      {heroShowPath ? 'Masquer le tracé optimal' : 'Afficher le tracé optimal'}
                     </button>
                   </div>
 
@@ -1211,19 +1285,19 @@ export default function App() {
 
                   <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-slate-200 text-xs text-slate-600">
                     <span className="font-mono tabular-nums">
-                      Shortest path: {heroShowPath ? '18 moves' : 'Trace hidden'}
+                      Plus court chemin : {heroShowPath ? '18 déplacements' : 'Tracé masqué'}
                     </span>
                     <span className="text-slate-500">
-                      S Start · G Goal · 1 Obstacle · R Learned Route
+                      S Départ · G Cible · 1 Obstacle · R Trajectoire apprise
                     </span>
                   </div>
                 </div>
               </div>
             </div>
 
-            {/* 10-Section Laboratory Directory Strip */}
+            {/* Bandeau d'accès rapide aux 10 sections du laboratoire */}
             <nav
-              aria-label="Laboratory sections"
+              aria-label="Sections du laboratoire"
               className="mt-10 pt-6 border-t border-slate-200 flex flex-wrap items-center gap-2"
             >
               {LAB_SECTION_LINKS.map((link) => (
@@ -1239,16 +1313,16 @@ export default function App() {
           </div>
         </section>
 
-        {/* Section 01: Environment Editor & Training Controls */}
+        {/* Section 01 : Éditeur d'environnement et contrôles d'entraînement */}
         <section id="environment" className="scroll-mt-20 py-14 lg:py-20 bg-slate-50 border-b border-slate-200 print:hidden">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
             <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 pb-8 border-b border-slate-200">
               <div>
                 <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 [text-wrap:balance]">
-                  01. Environment Editor &amp; Live Training
+                  01. Éditeur d&apos;environnement et entraînement en direct
                 </h2>
                 <p className="mt-2 text-base text-slate-600 max-w-2xl">
-                  Edit obstacles, Start/Goal coordinates, optional Strawberry bonuses, and Bellman hyperparameters. Every episode updates the live Q-table and records journey telemetry.
+                  Modifiez les obstacles, les coordonnées Départ/Arrivée, les fraises bonus optionnelles et les hyperparamètres de Bellman. Chaque épisode met à jour la Q-table et enregistre la télémétrie complète.
                 </p>
               </div>
 
@@ -1263,7 +1337,7 @@ export default function App() {
                       : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
                   }`}
                 >
-                  {showQOverlay ? 'Hide Q-Values & Policy' : 'Show Q-Values & Policy'}
+                  {showQOverlay ? 'Masquer valeurs Q et politique' : 'Afficher valeurs Q et politique'}
                 </button>
                 <button
                   type="button"
@@ -1271,23 +1345,23 @@ export default function App() {
                   onClick={handleRestoreProfessorDefault}
                   className="px-3.5 py-2 text-xs font-medium text-slate-700 bg-white hover:bg-slate-100 disabled:opacity-50 border border-slate-300 rounded-lg transition-colors whitespace-nowrap shrink-0 min-h-[40px] cursor-pointer"
                 >
-                  Restore Professor Default
+                  Grille par défaut du professeur
                 </button>
               </div>
             </div>
 
             <div className="mt-8 grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-              {/* Left Column: Environment Editor Toolbar + 10x10 Grid */}
+              {/* Colonne gauche : barre d'édition + grille interactive 10×10 */}
               <div className="lg:col-span-7 bg-white border border-slate-200 rounded-xl p-5 sm:p-6 space-y-5">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-200">
                   <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg">
                     {(
                       [
-                        { id: 'obstacle', label: 'Toggle Obstacle' },
-                        { id: 'start', label: 'Set Start (S)' },
-                        { id: 'goal', label: 'Set Goal (G)' },
+                        { id: 'obstacle', label: 'Basculer obstacle' },
+                        { id: 'start', label: 'Définir Départ (S)' },
+                        { id: 'goal', label: 'Définir Arrivée (G)' },
                         ...(strawberriesEnabled
-                          ? [{ id: 'strawberry' as const, label: 'Place Strawberry' }]
+                          ? [{ id: 'strawberry' as const, label: 'Placer une fraise' }]
                           : []),
                       ] as Array<{ id: GridEditMode; label: string }>
                     ).map((mode) => (
@@ -1309,7 +1383,7 @@ export default function App() {
 
                   <div className="flex items-center gap-2">
                     <label htmlFor="maze-preset" className="text-xs font-medium text-slate-600 whitespace-nowrap">
-                      Maze Preset:
+                      Scénario :
                     </label>
                     <select
                       id="maze-preset"
@@ -1329,11 +1403,11 @@ export default function App() {
 
                 <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
                   <div className="flex items-center gap-2 font-mono tabular-nums text-slate-700">
-                    <span>Start P({startPos[0]},{startPos[1]})</span>
+                    <span>Départ P({startPos[0]},{startPos[1]})</span>
                     <span aria-hidden="true" className="text-slate-300">·</span>
-                    <span>Goal P({goalPos[0]},{goalPos[1]})</span>
+                    <span>Cible P({goalPos[0]},{goalPos[1]})</span>
                     <span aria-hidden="true" className="text-slate-300">·</span>
-                    <span>Obstacles: {obstacles.length}</span>
+                    <span>Obstacles : {obstacles.length}</span>
                   </div>
                   <div
                     className={`inline-flex items-center gap-1.5 font-medium ${
@@ -1343,12 +1417,12 @@ export default function App() {
                     {isGoalReachable ? (
                       <>
                         <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
-                        <span>BFS Reachable</span>
+                        <span>Accessible (BFS)</span>
                       </>
                     ) : (
                       <>
                         <AlertTriangle className="w-4 h-4" aria-hidden="true" />
-                        <span>Goal Blocked</span>
+                        <span>Cible bloquée</span>
                       </>
                     )}
                   </div>
@@ -1407,7 +1481,7 @@ export default function App() {
 
                       const arrowTitle =
                         showQOverlay && policy?.hasLearned && policy.bestAction
-                          ? `P(${x},${y}) · Best: ${actionLabel(policy.bestAction)} (${policy.maxQ.toFixed(2)})`
+                          ? `P(${x},${y}) · Meilleure : ${actionLabel(policy.bestAction)} (${policy.maxQ.toFixed(2)})`
                           : `P(${x},${y})`;
 
                       return (
@@ -1420,9 +1494,9 @@ export default function App() {
                           onFocus={() => setInspectedCell([x, y])}
                           onMouseLeave={() => setInspectedCell(null)}
                           disabled={isBusy}
-                          aria-label={`Grid cell row ${x} column ${y}${
-                            isStart ? ', Start' : isGoal ? ', Goal' : isObstacle ? ', Obstacle' : ''
-                          }${hasStrawberry ? ', Strawberry' : ''}`}
+                          aria-label={`Cellule ligne ${x} colonne ${y}${
+                            isStart ? ', Départ' : isGoal ? ', Cible' : isObstacle ? ', Obstacle' : ''
+                          }${hasStrawberry ? ', Fraise bonus' : ''}`}
                           style={
                             heatAlpha > 0
                               ? { backgroundColor: `rgba(37, 99, 235, ${heatAlpha.toFixed(3)})` }
@@ -1466,7 +1540,7 @@ export default function App() {
 
                           {hasStrawberry && (
                             <span
-                              title={isCollected ? 'Strawberry collected this episode' : `Strawberry (+${strawberryReward})`}
+                              title={isCollected ? 'Fraise collectée durant cet épisode' : `Fraise bonus (+${strawberryReward})`}
                               className={`absolute top-0.5 right-0.5 pointer-events-none ${
                                 isCollected ? 'opacity-30' : 'opacity-100'
                               }`}
@@ -1477,7 +1551,7 @@ export default function App() {
 
                           {isRobot && (
                             <span
-                              aria-label="Robot marker"
+                              aria-label="Marqueur du robot"
                               className="absolute inset-0 m-auto w-4 h-4 sm:w-5 sm:h-5 rounded-full bg-amber-400/95 border-2 border-slate-900 shadow-sm pointer-events-none z-10 transition-transform duration-150"
                             />
                           )}
@@ -1511,11 +1585,11 @@ export default function App() {
                 <div className="pt-3 border-t border-slate-200 space-y-2 text-xs text-slate-600">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span>
-                      S Start · G Goal · 1 Obstacle · · Visited · R Learned Path · Robot (Amber)
-                      {strawberriesEnabled ? ' · Berry Bonus' : ''}
+                      S Départ · G Cible · 1 Obstacle · · Visitée · R Trajectoire apprise · Robot (Ambre)
+                      {strawberriesEnabled ? ' · Bonus Fraise' : ''}
                     </span>
                     <span className="font-mono tabular-nums">
-                      Robot: P({robotPos[0]},{robotPos[1]})
+                      Robot : P({robotPos[0]},{robotPos[1]})
                     </span>
                   </div>
 
@@ -1525,8 +1599,8 @@ export default function App() {
                         <span className="font-semibold text-slate-900">
                           P({inspectedCell[0]},{inspectedCell[1]}) #{inspectedCell[0] * 10 + inspectedCell[1]}
                           {inspectedPolicy.hasLearned && inspectedPolicy.bestAction
-                            ? ` · Best: ${actionLabel(inspectedPolicy.bestAction)}`
-                            : ' · Untrained'}
+                            ? ` · Meilleure : ${actionLabel(inspectedPolicy.bestAction)}`
+                            : ' · Non entraîné'}
                         </span>
                         <span className="text-slate-600">
                           {(['H', 'B', 'G', 'D'] as Action[])
@@ -1539,22 +1613,22 @@ export default function App() {
                       </>
                     ) : (
                       <span className="text-slate-500">
-                        Hover any cell to inspect exact Q(s,a) values for H, B, G, D.
+                        Survolez une case pour inspecter les valeurs Q(s,a) exactes pour H, B, G, D.
                       </span>
                     )}
                   </div>
                 </div>
               </div>
 
-              {/* Right Column: Training Controls, Hyperparameters, Speed & Strawberry Bonus */}
+              {/* Colonne droite : contrôles d'entraînement, hyperparamètres, vitesses et fraises bonus */}
               <div id="training" className="scroll-mt-20 lg:col-span-5 space-y-5">
                 <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
                   <div className="flex items-center justify-between pb-3 border-b border-slate-200">
                     <span className="text-sm font-semibold text-slate-900">
-                      Training &amp; Playback Controls
+                      Contrôles d&apos;entraînement et d&apos;exécution
                     </span>
                     <span className="text-xs font-mono font-semibold text-slate-700">
-                      Status: {status}
+                      Statut : {STATUT_FR[status]}
                     </span>
                   </div>
 
@@ -1576,7 +1650,7 @@ export default function App() {
                       className="col-span-2 inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-lg transition-colors min-h-[44px] cursor-pointer whitespace-nowrap"
                     >
                       <Play className="w-4 h-4" aria-hidden="true" />
-                      <span>{status === 'Paused' ? 'Resume Training' : 'Start Training'}</span>
+                      <span>{status === 'Paused' ? "Reprendre l'entraînement" : "Démarrer l'entraînement"}</span>
                     </button>
 
                     <button
@@ -1585,7 +1659,7 @@ export default function App() {
                       className="inline-flex items-center justify-center gap-2 px-3 py-2 text-xs font-medium text-slate-800 bg-slate-100 hover:bg-slate-200 border border-slate-200 rounded-lg transition-colors min-h-[40px] cursor-pointer whitespace-nowrap"
                     >
                       <Pause className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>Pause Training</span>
+                      <span>Mettre en pause</span>
                     </button>
 
                     <button
@@ -1594,7 +1668,7 @@ export default function App() {
                       className="inline-flex items-center justify-center gap-2 px-3 py-2 text-xs font-medium text-slate-800 bg-slate-100 hover:bg-slate-200 border border-slate-200 rounded-lg transition-colors min-h-[40px] cursor-pointer whitespace-nowrap"
                     >
                       <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>Reset</span>
+                      <span>Réinitialiser</span>
                     </button>
 
                     <button
@@ -1603,7 +1677,7 @@ export default function App() {
                       className="inline-flex items-center justify-center gap-2 px-3 py-2 text-xs font-medium text-slate-800 bg-white hover:bg-slate-50 border border-slate-300 rounded-lg transition-colors min-h-[40px] cursor-pointer whitespace-nowrap"
                     >
                       <Route className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>Show Learned Path</span>
+                      <span>Trajectoire apprise</span>
                     </button>
 
                     <button
@@ -1612,7 +1686,7 @@ export default function App() {
                       className="inline-flex items-center justify-center gap-2 px-3 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors min-h-[40px] cursor-pointer whitespace-nowrap"
                     >
                       <Play className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>Run Robot</span>
+                      <span>Lancer le robot</span>
                     </button>
 
                     <button
@@ -1621,14 +1695,14 @@ export default function App() {
                       className="col-span-2 inline-flex items-center justify-center gap-2 px-3 py-2 text-xs font-medium text-slate-800 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-lg transition-colors min-h-[40px] cursor-pointer whitespace-nowrap"
                     >
                       <SkipForward className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>Step Robot Forward (+1 Move)</span>
+                      <span>Avancer le robot d&apos;un pas (+1 déplacement)</span>
                     </button>
                   </div>
 
                   <div className="pt-3 border-t border-slate-100 grid grid-cols-2 gap-3 text-xs">
                     <div>
                       <span className="block text-slate-600 font-medium mb-1">
-                        Training Speed
+                        Vitesse d&apos;entraînement
                       </span>
                       <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
                         {[1, 4, 12, 30].map((spd) => (
@@ -1650,13 +1724,13 @@ export default function App() {
 
                     <div>
                       <span className="block text-slate-600 font-medium mb-1">
-                        Robot Playback
+                        Vitesse du robot
                       </span>
                       <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
                         {[
-                          { label: 'Slow', ms: 300 },
+                          { label: 'Lent', ms: 300 },
                           { label: '1x', ms: 150 },
-                          { label: 'Fast', ms: 60 },
+                          { label: 'Rapide', ms: 60 },
                         ].map((opt) => (
                           <button
                             key={opt.ms}
@@ -1676,20 +1750,20 @@ export default function App() {
                   </div>
                 </div>
 
-                {/* Hyperparameters Configuration Card */}
+                {/* Carte de configuration des hyperparamètres */}
                 <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
                   <div className="flex items-center justify-between pb-2 border-b border-slate-200">
                     <h3 className="text-sm font-semibold text-slate-900">
-                      Q-Learning Hyperparameters
+                      Hyperparamètres du Q-Learning
                     </h3>
                     <span className="text-[11px] text-slate-500">
-                      Applied on Reset
+                      Appliqués à la réinitialisation
                     </span>
                   </div>
 
                   <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs">
                     <label className="block">
-                      <span className="text-slate-600">Alpha (α)</span>
+                      <span className="text-slate-600">Taux Alpha (α)</span>
                       <input
                         type="number"
                         min={0.05}
@@ -1700,13 +1774,13 @@ export default function App() {
                         onChange={(e) => {
                           const v = Math.max(0.05, Math.min(1, Number(e.target.value) || 0.1));
                           setAlpha(v);
-                          rebuildEngine({ nextAlpha: v, message: `Updated α = ${v.toFixed(2)}.` });
+                          rebuildEngine({ nextAlpha: v, message: `Alpha mis à jour : α = ${v.toFixed(2)}.` });
                         }}
                         className="mt-1 w-full px-2.5 py-1.5 font-mono bg-slate-50 border border-slate-200 rounded-md text-slate-900 disabled:opacity-50"
                       />
                     </label>
                     <label className="block">
-                      <span className="text-slate-600">Gamma (γ)</span>
+                      <span className="text-slate-600">Facteur Gamma (γ)</span>
                       <input
                         type="number"
                         min={0}
@@ -1717,13 +1791,13 @@ export default function App() {
                         onChange={(e) => {
                           const v = Math.max(0, Math.min(0.99, Number(e.target.value) || 0));
                           setGamma(v);
-                          rebuildEngine({ nextGamma: v, message: `Updated γ = ${v.toFixed(2)}.` });
+                          rebuildEngine({ nextGamma: v, message: `Gamma mis à jour : γ = ${v.toFixed(2)}.` });
                         }}
                         className="mt-1 w-full px-2.5 py-1.5 font-mono bg-slate-50 border border-slate-200 rounded-md text-slate-900 disabled:opacity-50"
                       />
                     </label>
                     <label className="block">
-                      <span className="text-slate-600">Episodes</span>
+                      <span className="text-slate-600">Épisodes</span>
                       <input
                         type="number"
                         min={50}
@@ -1734,13 +1808,13 @@ export default function App() {
                         onChange={(e) => {
                           const v = Math.max(50, Math.min(1000, Math.trunc(Number(e.target.value) || 300)));
                           setNumEpisodes(v);
-                          rebuildEngine({ nextNumEpisodes: v, message: `Updated episodes = ${v}.` });
+                          rebuildEngine({ nextNumEpisodes: v, message: `Nombre d'épisodes fixé à ${v}.` });
                         }}
                         className="mt-1 w-full px-2.5 py-1.5 font-mono bg-slate-50 border border-slate-200 rounded-md text-slate-900 disabled:opacity-50"
                       />
                     </label>
                     <label className="block">
-                      <span className="text-slate-600">Init Epsilon</span>
+                      <span className="text-slate-600">Epsilon initial</span>
                       <input
                         type="number"
                         min={0.1}
@@ -1751,13 +1825,13 @@ export default function App() {
                         onChange={(e) => {
                           const v = Math.max(0.1, Math.min(1, Number(e.target.value) || 1));
                           setInitialEpsilon(v);
-                          rebuildEngine({ nextEpsilon: v, message: `Updated initial ε = ${v.toFixed(2)}.` });
+                          rebuildEngine({ nextEpsilon: v, message: `Epsilon initial mis à jour : ε₀ = ${v.toFixed(2)}.` });
                         }}
                         className="mt-1 w-full px-2.5 py-1.5 font-mono bg-slate-50 border border-slate-200 rounded-md text-slate-900 disabled:opacity-50"
                       />
                     </label>
                     <label className="block">
-                      <span className="text-slate-600">Min Epsilon</span>
+                      <span className="text-slate-600">Epsilon minimal</span>
                       <input
                         type="number"
                         min={0.01}
@@ -1768,13 +1842,13 @@ export default function App() {
                         onChange={(e) => {
                           const v = Math.max(0.01, Math.min(0.5, Number(e.target.value) || 0.05));
                           setEpsilonMin(v);
-                          rebuildEngine({ nextEpsilonMin: v, message: `Updated min ε = ${v.toFixed(2)}.` });
+                          rebuildEngine({ nextEpsilonMin: v, message: `Epsilon minimal mis à jour : ε_min = ${v.toFixed(2)}.` });
                         }}
                         className="mt-1 w-full px-2.5 py-1.5 font-mono bg-slate-50 border border-slate-200 rounded-md text-slate-900 disabled:opacity-50"
                       />
                     </label>
                     <label className="block">
-                      <span className="text-slate-600">Decay Rate</span>
+                      <span className="text-slate-600">Décroissance</span>
                       <input
                         type="number"
                         min={0.9}
@@ -1785,7 +1859,7 @@ export default function App() {
                         onChange={(e) => {
                           const v = Math.max(0.9, Math.min(0.999, Number(e.target.value) || 0.99));
                           setEpsilonDecay(v);
-                          rebuildEngine({ nextEpsilonDecay: v, message: `Updated ε decay = ${v.toFixed(3)}.` });
+                          rebuildEngine({ nextEpsilonDecay: v, message: `Décroissance d'ε fixée à ${v.toFixed(3)}.` });
                         }}
                         className="mt-1 w-full px-2.5 py-1.5 font-mono bg-slate-50 border border-slate-200 rounded-md text-slate-900 disabled:opacity-50"
                       />
@@ -1794,12 +1868,12 @@ export default function App() {
 
                   <div className="pt-2 flex items-center justify-between gap-3 text-xs">
                     <label className="flex items-center gap-2 flex-1">
-                      <span className="text-slate-600 whitespace-nowrap">Random Seed:</span>
+                      <span className="text-slate-600 whitespace-nowrap">Graine aléatoire :</span>
                       <input
                         type="text"
                         disabled={isBusy}
                         value={seedInput}
-                        placeholder="empty = random"
+                        placeholder="vide = aléatoire"
                         onChange={(e) => {
                           const val = e.target.value;
                           setSeedInput(val);
@@ -1807,7 +1881,10 @@ export default function App() {
                           const nextSeed = !trimmed ? null : Number.isFinite(Number(trimmed)) ? Math.trunc(Number(trimmed)) : 42;
                           rebuildEngine({
                             nextSeed,
-                            message: nextSeed !== null ? `Reproducible seed set to ${nextSeed}.` : 'Non-deterministic random mode enabled.',
+                            message:
+                              nextSeed !== null
+                                ? `Graine reproductible fixée à ${nextSeed}.`
+                                : 'Mode aléatoire non déterministe activé.',
                           });
                         }}
                         className="w-full px-2.5 py-1.5 font-mono bg-slate-50 border border-slate-200 rounded-md text-slate-900 disabled:opacity-50"
@@ -1816,17 +1893,17 @@ export default function App() {
                   </div>
                 </div>
 
-                {/* Optional Strawberry Bonus Reward System */}
+                {/* Système bonus Fraises optionnel */}
                 <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
                   <div className="flex items-center justify-between gap-3">
                     <div className="flex items-center gap-2">
                       <Cherry className="w-4 h-4 text-rose-600" aria-hidden="true" />
                       <div>
                         <h3 className="text-sm font-semibold text-slate-900">
-                          Strawberry Bonus System (Optional)
+                          Système bonus Fraises (optionnel)
                         </h3>
                         <p className="text-[11px] text-slate-500">
-                          Collected once per episode for bonus reward
+                          Collectées une fois par épisode pour un bonus additionnel
                         </p>
                       </div>
                     </div>
@@ -1843,7 +1920,7 @@ export default function App() {
                           : 'bg-slate-100 text-slate-700 border-slate-200 hover:bg-slate-200'
                       }`}
                     >
-                      {strawberriesEnabled ? 'Enabled' : 'Disabled'}
+                      {strawberriesEnabled ? 'Activé' : 'Désactivé'}
                     </button>
                   </div>
 
@@ -1851,7 +1928,7 @@ export default function App() {
                     <div className="pt-3 border-t border-slate-100 space-y-3 text-xs">
                       <div className="flex items-center justify-between gap-3">
                         <label className="flex items-center gap-2">
-                          <span className="text-slate-600">Bonus / Berry:</span>
+                          <span className="text-slate-600">Bonus / Fraise :</span>
                           <input
                             type="number"
                             min={0.5}
@@ -1862,13 +1939,16 @@ export default function App() {
                             onChange={(e) => {
                               const v = Math.max(0.5, Math.min(15, Number(e.target.value) || 2));
                               setStrawberryReward(v);
-                              rebuildEngine({ nextStrawberryReward: v, message: `Strawberry bonus set to +${v.toFixed(1)}.` });
+                              rebuildEngine({
+                                nextStrawberryReward: v,
+                                message: `Bonus par fraise fixé à +${v.toFixed(1)}.`,
+                              });
                             }}
                             className="w-20 px-2 py-1 font-mono bg-slate-50 border border-slate-200 rounded-md text-slate-900"
                           />
                         </label>
                         <span className="font-mono tabular-nums text-slate-700">
-                          Collected: {collectedStrawberries.length}/{strawberries.length} (+{bonusEarned.toFixed(1)})
+                          Collectées : {collectedStrawberries.length}/{strawberries.length} (+{bonusEarned.toFixed(1)})
                         </span>
                       </div>
 
@@ -1879,7 +1959,7 @@ export default function App() {
                           onClick={handleResetStrawberries}
                           className="px-3 py-1.5 text-xs font-medium text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-md cursor-pointer disabled:opacity-50"
                         >
-                          Reset Strawberries
+                          Réinitialiser les fraises
                         </button>
                         <button
                           type="button"
@@ -1888,7 +1968,7 @@ export default function App() {
                           className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-md cursor-pointer disabled:opacity-50"
                         >
                           <Shuffle className="w-3.5 h-3.5" aria-hidden="true" />
-                          <span>Reposition Randomly</span>
+                          <span>Repositionner aléatoirement</span>
                         </button>
                       </div>
                     </div>
@@ -1899,13 +1979,13 @@ export default function App() {
           </div>
         </section>
 
-        {/* Sections 02 & 03 & 04: Robot Journey Map, Timeline Replay & AI Decision Inspector */}
+        {/* Sections 02, 03 & 04 : Carte du parcours, Relecture et Analyse des décisions */}
         <section className="py-14 lg:py-20 bg-white border-b border-slate-200 print:hidden">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12">
             {journeySource === 'saved_experiment' && replayedSavedExperiment && (
               <div className="bg-blue-50 border border-blue-200 rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs text-blue-900">
                 <span>
-                  Replaying saved journey from <strong>{replayedSavedExperiment.id}</strong> (live Q-table remains untouched).
+                  Relecture du parcours archivé de <strong>{replayedSavedExperiment.id}</strong> (la Q-table en direct reste inchangée).
                 </span>
                 <button
                   type="button"
@@ -1916,7 +1996,7 @@ export default function App() {
                   }}
                   className="px-3 py-1 font-semibold bg-white border border-blue-300 rounded-md hover:bg-blue-100 cursor-pointer"
                 >
-                  Return to Live Session Journey
+                  Revenir au parcours de la session en direct
                 </button>
               </div>
             )}
@@ -1958,7 +2038,7 @@ export default function App() {
           </div>
         </section>
 
-        {/* Section 05 & Training Telemetry + Exploration Heatmap + Path Comparison */}
+        {/* Sections 05 & 06 : Analyses, Carte de chaleur, Comparaison BFS et Courbes */}
         <section id="analytics" className="scroll-mt-20 py-14 lg:py-20 bg-slate-50 border-b border-slate-200 print:hidden">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-14">
             <JourneyAnalyticsAndHeatmap
@@ -1989,46 +2069,46 @@ export default function App() {
               activeJourney={activeJourney}
             />
 
-            {/* Training Dashboard KPIs & 5 Live Training Curves */}
+            {/* Indicateurs clés et 5 courbes d'entraînement en direct */}
             <div className="space-y-8">
               <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-5 border-b border-slate-200">
                 <div>
                   <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 [text-wrap:balance]">
-                    Live Training Telemetry &amp; Convergence Curves
+                    Télémétrie d&apos;entraînement en direct et courbes de convergence
                   </h2>
                   <p className="mt-2 text-base text-slate-600 max-w-2xl">
-                    Real episode metrics recorded directly from QLearningAgent across training runs.
+                    Métriques réelles enregistrées directement depuis QLearningAgent au fil des épisodes d&apos;apprentissage.
                   </p>
                 </div>
                 <div className="text-xs font-mono tabular-nums text-slate-600">
-                  Duration: {trainingDurationMs.toFixed(1)} ms · Seed: {parsedSeed ?? 'Random'}
+                  Durée : {trainingDurationMs.toFixed(1)} ms · Graine : {parsedSeed ?? 'Aléatoire'}
                 </div>
               </div>
 
               <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
                 {[
-                  { label: 'Episode Progress', value: `${episode} / ${numEpisodes}` },
-                  { label: 'Success Rate', value: `${successRate.toFixed(1)}%` },
-                  { label: 'Success / Failed', value: `${successfulEpisodes} / ${failedEpisodes}` },
-                  { label: 'Average Reward', value: episode > 0 ? averageReward.toFixed(2) : '--' },
+                  { label: 'Progression des épisodes', value: `${episode} / ${numEpisodes}` },
+                  { label: 'Taux de réussite', value: `${successRate.toFixed(1)}%` },
+                  { label: 'Succès / Échecs', value: `${successfulEpisodes} / ${failedEpisodes}` },
+                  { label: 'Récompense moyenne', value: episode > 0 ? averageReward.toFixed(2) : '--' },
                   {
-                    label: 'Current Reward',
+                    label: 'Récompense courante',
                     value: lastReward !== null ? `${lastReward.toFixed(2)}${lastOutcome ? ' (G)' : ''}` : '--',
                   },
-                  { label: 'Current Epsilon (ε)', value: epsilon.toFixed(3) },
+                  { label: 'Epsilon courant (ε)', value: epsilon.toFixed(3) },
                   { label: 'Alpha (α) / Gamma (γ)', value: `${alpha.toFixed(2)} / ${gamma.toFixed(2)}` },
-                  { label: 'Movements (Last)', value: `${movesCount}` },
+                  { label: 'Déplacements (dernier ép.)', value: `${movesCount}` },
                   {
-                    label: 'Learned Path Length',
-                    value: learnedPath.length > 1 ? `${learnedPath.length - 1} moves` : '--',
+                    label: 'Longueur trajectoire apprise',
+                    value: learnedPath.length > 1 ? `${learnedPath.length - 1} pas` : '--',
                   },
-                  { label: 'Training Duration', value: `${trainingDurationMs.toFixed(1)} ms` },
-                  { label: 'Active Obstacles', value: `${obstacles.length}` },
+                  { label: "Durée d'entraînement", value: `${trainingDurationMs.toFixed(1)} ms` },
+                  { label: 'Obstacles actifs', value: `${obstacles.length}` },
                   {
-                    label: 'Bonus Strawberries',
+                    label: 'Fraises bonus',
                     value: strawberriesEnabled
                       ? `${collectedStrawberries.length}/${strawberries.length} (+${bonusEarned.toFixed(1)})`
-                      : 'Disabled',
+                      : 'Désactivé',
                   },
                 ].map((kpi) => (
                   <div
@@ -2052,7 +2132,7 @@ export default function App() {
           </div>
         </section>
 
-        {/* Section 07 & 08: Experiment History & Robot Journey Report */}
+        {/* Sections 07 & 08 : Historique des expériences et Rapport technique */}
         <section className="py-14 lg:py-20 bg-white border-b border-slate-200 print:py-0 print:border-0">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
             <ExperimentsAndReports
@@ -2075,7 +2155,7 @@ export default function App() {
                 isPathValid: learnedPath.length > 1,
                 isPathOptimalVerified: livePathOptimalVerified,
                 trainingDurationMs,
-                presetName: MAZE_PRESETS[selectedPreset]?.label ?? 'Custom',
+                presetName: MAZE_PRESETS[selectedPreset]?.label ?? 'Personnalisé',
                 startPos,
                 goalPos,
                 obstacles,
@@ -2089,15 +2169,15 @@ export default function App() {
           </div>
         </section>
 
-        {/* Q-Table Explorer */}
+        {/* Section 09 : Explorateur de la Q-Table */}
         <section id="qtable" className="scroll-mt-20 py-14 lg:py-20 bg-slate-50 border-b border-slate-200 print:hidden">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
             <div className="max-w-2xl">
               <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 [text-wrap:balance]">
-                09. Q-Table &amp; Policy Explorer
+                09. Explorateur de la Q-Table et politique
               </h2>
               <p className="mt-2 text-base text-slate-600">
-                Inspect all 100 grid states, compare directional action values (H, B, G, D), and scrub through training snapshots to observe policy emergence.
+                Inspectez les 100 états de la grille, comparez les valeurs directionnelles (H, B, G, D) et parcourez les instantanés historiques pour observer l&apos;émergence de la politique.
               </p>
             </div>
 
@@ -2113,15 +2193,15 @@ export default function App() {
           </div>
         </section>
 
-        {/* Educational Mode & Algorithm Guide */}
+        {/* Section 10 : Guide pédagogique et référence Bellman */}
         <section id="algorithm" className="scroll-mt-20 py-14 lg:py-20 bg-white border-b border-slate-200 print:hidden">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12">
             <div className="max-w-2xl">
               <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 [text-wrap:balance]">
-                10. Learn How the Robot Thinks &amp; Bellman Reference
+                10. Comprendre la réflexion du robot et référence Bellman
               </h2>
               <p className="mt-2 text-base text-slate-600">
-                Interactive 10-stage educational walkthrough paired with mathematical formulas, 10×10 examples, and a live Bellman step calculator.
+                Visite pédagogique interactive en 10 étapes accompagnée des formules mathématiques, d&apos;exemples sur grille 10×10 et d&apos;un calculateur de Bellman en direct.
               </p>
             </div>
 
@@ -2142,15 +2222,15 @@ export default function App() {
           </div>
         </section>
 
-        {/* Python / Pygame Architecture & Windows Guide */}
+        {/* Architecture Python et guide Pygame */}
         <section id="modules" className="py-14 lg:py-20 bg-slate-50 print:hidden">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
             <div className="max-w-2xl">
               <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 [text-wrap:balance]">
-                Python Architecture &amp; Desktop Pygame Guide
+                Architecture Python et guide Pygame bureau
               </h2>
               <p className="mt-3 text-base text-slate-600">
-                Both the Python/Pygame desktop laboratory and this browser workspace implement the exact same environment rules, Bellman update equation, and strawberry reward mechanics.
+                L&apos;application bureau Python/Pygame et cet espace web implémentent exactement les mêmes règles d&apos;environnement, l&apos;équation de Bellman et le système optionnel de fraises bonus.
               </p>
             </div>
 
@@ -2175,10 +2255,10 @@ export default function App() {
               <div className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-6 flex flex-col justify-between space-y-6">
                 <div>
                   <h3 className="text-base font-semibold text-slate-900">
-                    Pygame Keyboard Shortcuts
+                    Raccourcis clavier Pygame
                   </h3>
                   <p className="mt-1 text-sm text-slate-600">
-                    Available when running <span className="font-mono">python main.py</span> locally.
+                    Disponibles lors de l&apos;exécution locale via <span className="font-mono">python main.py</span>.
                   </p>
                   <ul className="mt-4 divide-y divide-slate-100">
                     {KEYBOARD_SHORTCUTS.map((item) => (
@@ -2196,7 +2276,7 @@ export default function App() {
                 </div>
 
                 <div className="pt-4 border-t border-slate-200 space-y-2 text-xs">
-                  <p className="font-semibold text-slate-700">Windows Run &amp; Verification Commands</p>
+                  <p className="font-semibold text-slate-700">Commandes d&apos;installation et de test (Windows)</p>
                   <p className="font-mono bg-slate-50 border border-slate-200 rounded p-2.5 text-slate-800 overflow-x-auto">
                     python -m venv venv &amp;&amp; venv\Scripts\activate &amp;&amp; pip install -r requirements.txt
                   </p>
@@ -2215,15 +2295,15 @@ export default function App() {
           <div className="flex flex-wrap items-center gap-3 text-sm text-slate-600">
             <span className="font-semibold text-slate-900">GridPath</span>
             <span aria-hidden="true" className="text-slate-300">·</span>
-            <span>Autonomous 10×10 Q-Learning Navigation &amp; Analysis Laboratory</span>
+            <span>Laboratoire autonome de navigation et d&apos;analyse Q-Learning 10×10</span>
           </div>
-          <nav aria-label="Footer navigation" className="flex flex-wrap items-center gap-5 text-sm text-slate-600">
-            <a href="#overview" className="hover:text-slate-900 transition-colors">Overview</a>
-            <a href="#environment" className="hover:text-slate-900 transition-colors">Environment</a>
-            <a href="#robot-journey" className="hover:text-slate-900 transition-colors">Journey</a>
-            <a href="#analytics" className="hover:text-slate-900 transition-colors">Analytics</a>
-            <a href="#experiments" className="hover:text-slate-900 transition-colors">Experiments</a>
-            <a href="#reports" className="hover:text-slate-900 transition-colors">Reports</a>
+          <nav aria-label="Navigation pied de page" className="flex flex-wrap items-center gap-5 text-sm text-slate-600">
+            <a href="#overview" className="hover:text-slate-900 transition-colors">Vue d&apos;ensemble</a>
+            <a href="#environment" className="hover:text-slate-900 transition-colors">Environnement</a>
+            <a href="#robot-journey" className="hover:text-slate-900 transition-colors">Parcours</a>
+            <a href="#analytics" className="hover:text-slate-900 transition-colors">Statistiques</a>
+            <a href="#experiments" className="hover:text-slate-900 transition-colors">Expériences</a>
+            <a href="#reports" className="hover:text-slate-900 transition-colors">Rapports</a>
           </nav>
         </div>
       </footer>

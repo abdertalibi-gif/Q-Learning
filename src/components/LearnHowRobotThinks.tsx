@@ -1,7 +1,14 @@
+/**
+ * @file LearnHowRobotThinks.tsx
+ * @description Visite guidée interactive en 10 étapes expliquant le cycle
+ * décisionnel interne du robot (initialisation de la grille, états, actions
+ * valides, récompenses, équation de Bellman, exploration/exploitation,
+ * convergence, politique optimale et extraction sans boucle) avec exemples en direct.
+ */
+
 import { useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import {
-  ACTIONS,
   GRID_SIZE,
   GridEnvironment,
   Position,
@@ -10,6 +17,7 @@ import {
   posKey,
 } from '../qLearningEngine';
 
+/** Propriétés alimentant la visite pédagogique avec l'état courant du simulateur. */
 interface LearnHowRobotThinksProps {
   startPos: Position;
   goalPos: Position;
@@ -23,6 +31,10 @@ interface LearnHowRobotThinksProps {
   journey: RobotJourney | null;
 }
 
+/**
+ * Composant pédagogique présentant en 10 étapes visuelles comment l'agent
+ * Q-Learning perçoit la grille 10×10 et converge vers le chemin optimal.
+ */
 export function LearnHowRobotThinks({
   startPos,
   goalPos,
@@ -51,30 +63,34 @@ export function LearnHowRobotThinks({
   const nextFromStart = env.getNextPosition(startPos, startValid[0] ?? 'D');
   const nextReward = env.computeReward(nextFromStart);
 
+  // Construction dynamique des 10 étapes pédagogiques à partir des métriques réelles
   const stages = useMemo(
     () => [
       {
         num: 1,
-        title: 'Environment Initialization',
-        summary: `A 10×10 discrete grid creates 100 states (0–99) with ${obstacles.length} blocked obstacle cells and a 100×4 Q-table initialized strictly to 0.000.`,
-        formula: `States = 10 × 10 = 100 · Q-Table ∈ ℝ^(100×4) = 0`,
-        liveExample: `Active grid has ${100 - obstacles.length} free cells and ${obstacles.length} obstacles.`,
+        shortTitle: 'Grille',
+        title: "Initialisation de l'environnement",
+        summary: `Une grille discrète 10×10 crée 100 états (0 à 99) avec ${obstacles.length} obstacles bloqués et une Q-table 100×4 initialisée strictement à 0.000.`,
+        formula: 'États = 10 × 10 = 100 · Q-Table ∈ ℝ^(100×4) = 0',
+        liveExample: `La grille active comporte ${100 - obstacles.length} cellules libres et ${obstacles.length} obstacles.`,
         highlightCells: new Set<string>(),
       },
       {
         num: 2,
-        title: 'Initial Robot Position',
-        summary: `Every episode resets the robot to Start P(${startPos[0]},${startPos[1]}) (State #${env.stateToIndex(startPos)}) while keeping Goal at P(${goalPos[0]},${goalPos[1]}).`,
-        formula: `state_0 = P(${startPos[0]},${startPos[1]}) → index ${startPos[0]}×10 + ${startPos[1]} = ${env.stateToIndex(startPos)}`,
-        liveExample: `Euclidean distance from Start to Goal is ${startDist.toFixed(2)} cells.`,
+        shortTitle: 'Départ',
+        title: 'Position initiale du robot',
+        summary: `Chaque épisode réinitialise le robot sur le départ P(${startPos[0]},${startPos[1]}) (état #${env.stateToIndex(startPos)}) tout en maintenant la cible en P(${goalPos[0]},${goalPos[1]}).`,
+        formula: `état_0 = P(${startPos[0]},${startPos[1]}) → indice ${startPos[0]}×10 + ${startPos[1]} = ${env.stateToIndex(startPos)}`,
+        liveExample: `La distance euclidienne du départ à la cible vaut ${startDist.toFixed(2)} cellules.`,
         highlightCells: new Set([posKey(startPos), posKey(goalPos)]),
       },
       {
         num: 3,
-        title: 'Valid Action Selection',
-        summary: `From any state, out-of-bounds moves and obstacle collisions are excluded before action selection, leaving only safe directional moves among {H, B, G, D}.`,
-        formula: `A_valid(P(${startPos[0]},${startPos[1]})) = {${startValid.join(', ')}}`,
-        liveExample: `At P(${startPos[0]},${startPos[1]}), only ${startValid.length} of 4 directions are legally traversable.`,
+        shortTitle: 'Actions',
+        title: "Sélection d'actions valides",
+        summary: `Depuis tout état, les sorties de grille et collisions avec des obstacles sont exclues avant la prise de décision, ne conservant que les mouvements sûrs parmi {H, B, G, D}.`,
+        formula: `A_valides(P(${startPos[0]},${startPos[1]})) = {${startValid.join(', ')}}`,
+        liveExample: `En P(${startPos[0]},${startPos[1]}), seules ${startValid.length} directions sur 4 sont légalement franchissables.`,
         highlightCells: new Set([
           posKey(startPos),
           ...startValid.map((a) => posKey(env.getNextPosition(startPos, a))),
@@ -82,69 +98,76 @@ export function LearnHowRobotThinks({
       },
       {
         num: 4,
-        title: 'Reward Reception',
-        summary: `Stepping onto a free cell grants 1 / dist(P, G) so closer cells yield higher signals. Obstacles penalize -10, and terminal Goal G awards +10.0.`,
+        shortTitle: 'Récompense',
+        title: 'Réception de la récompense',
+        summary: `Avancer sur une case libre rapporte 1 / dist(P, G) afin de valoriser le rapprochement vers l'objectif. Un obstacle pénalise à -10 et la cible terminale G attribue +10.0.`,
         formula: `R(P(${nextFromStart[0]},${nextFromStart[1]})) = 1 / ${env.distanceToGoal(nextFromStart).toFixed(2)} = +${nextReward.toFixed(3)}`,
         liveExample: firstStep
-          ? `Step #1 of your active journey moved to P(${firstStep.to[0]},${firstStep.to[1]}) and earned +${firstStep.immediateReward.toFixed(3)}.`
-          : `Moving to P(${nextFromStart[0]},${nextFromStart[1]}) grants immediate reward +${nextReward.toFixed(3)}.`,
+          ? `L'étape #1 du parcours actif a rejoint P(${firstStep.to[0]},${firstStep.to[1]}) avec une récompense de +${firstStep.immediateReward.toFixed(3)}.`
+          : `Un déplacement vers P(${nextFromStart[0]},${nextFromStart[1]}) octroie une récompense immédiate de +${nextReward.toFixed(3)}.`,
         highlightCells: new Set([posKey(startPos), posKey(nextFromStart)]),
       },
       {
         num: 5,
-        title: 'Q-Table Bellman Update',
-        summary: `The agent combines immediate reward R with discounted future value γ·max Q(s',a') and updates the previous estimate using learning rate α.`,
+        shortTitle: 'Bellman',
+        title: 'Mise à jour de Bellman dans la Q-Table',
+        summary: `L'agent combine la récompense immédiate R avec la valeur future actualisée γ·max Q(s',a') et corrige l'estimation précédente selon le taux d'apprentissage α.`,
         formula: `Q(s,a) ← Q(s,a) + ${alpha.toFixed(2)}·[R + ${gamma.toFixed(2)}·max Q(s',a') − Q(s,a)]`,
         liveExample: startPolicy.hasLearned
-          ? `Start cell P(${startPos[0]},${startPos[1]}) now has max Q = ${startPolicy.maxQ.toFixed(3)} for action ${startPolicy.bestAction}.`
-          : `Run training to watch Q-values propagate backward from Goal G to Start S.`,
+          ? `La cellule de départ P(${startPos[0]},${startPos[1]}) possède désormais max Q = ${startPolicy.maxQ.toFixed(3)} pour l'action ${startPolicy.bestAction}.`
+          : `Lancez l'entraînement pour observer les valeurs Q se propager à rebours depuis G jusqu'à S.`,
         highlightCells: new Set([posKey(startPos), posKey(nextFromStart)]),
       },
       {
         num: 6,
-        title: 'Exploration vs. Exploitation',
-        summary: `With probability ε, the robot tries a random valid move to discover new corridors (exploration). With probability 1−ε, it picks max Q (exploitation).`,
-        formula: `ε_t = max(ε_min, ε_{t-1} × decay) · Current ε = ${epsilon.toFixed(3)}`,
-        liveExample: `Currently exploiting ${(100 * (1 - epsilon)).toFixed(1)}% of decisions and exploring ${(100 * epsilon).toFixed(1)}%.`,
+        shortTitle: 'Epsilon',
+        title: 'Exploration contre exploitation',
+        summary: `Avec une probabilité ε, le robot teste un coup valide aléatoire pour découvrir de nouveaux couloirs (exploration). Avec une probabilité 1−ε, il choisit max Q (exploitation).`,
+        formula: `ε_t = max(ε_min, ε_{t-1} × décroissance) · ε courant = ${epsilon.toFixed(3)}`,
+        liveExample: `Actuellement : ${(100 * (1 - epsilon)).toFixed(1)}% d'exploitation et ${(100 * epsilon).toFixed(1)}% d'exploration.`,
         highlightCells: new Set([posKey(startPos)]),
       },
       {
         num: 7,
-        title: 'Training Convergence',
-        summary: `Across repeated episodes, terminal +10.0 rewards propagate back through adjacent states until greedy trajectories consistently reach Goal G without timeouts.`,
-        formula: `Episodes Run = ${episode} · Success Rate = ${successRate.toFixed(1)}%`,
+        shortTitle: 'Convergence',
+        title: "Convergence de l'entraînement",
+        summary: `Au fil des épisodes, les récompenses terminales +10.0 remontent vers les cases voisines jusqu'à ce que la politique gloutonne rejoigne G sans expiration.`,
+        formula: `Épisodes exécutés = ${episode} · Taux de réussite = ${successRate.toFixed(1)}%`,
         liveExample:
           episode > 0
-            ? `After ${episode} real episodes, ${successRate.toFixed(1)}% of episodes reached Goal P(${goalPos[0]},${goalPos[1]}).`
-            : `Start training to observe success rate rise as Bellman values converge.`,
+            ? `Après ${episode} épisodes réels, ${successRate.toFixed(1)}% ont atteint la cible P(${goalPos[0]},${goalPos[1]}).`
+            : `Démarrez l'entraînement pour voir le taux de réussite progresser avec la convergence de Bellman.`,
         highlightCells: new Set(journey?.positions.slice(0, 6).map(posKey) ?? []),
       },
       {
         num: 8,
-        title: 'Learned Policy π*(s)',
-        summary: `Once Q-values stabilize, every trained cell encodes a local directional preference π*(s) = argmax Q(s, a), forming a vector field toward G.`,
-        formula: `π*(P(${startPos[0]},${startPos[1]})) = ${startPolicy.bestAction ?? 'Untrained'}`,
-        liveExample: `${qTable.filter((r) => r.some((v) => v !== 0)).length} / 100 states have learned non-zero Q-values.`,
+        shortTitle: 'Politique',
+        title: 'Politique apprise π*(s)',
+        summary: `Une fois les valeurs Q stabilisées, chaque cellule entraînée indique une direction optimale locale π*(s) = argmax Q(s, a), formant un champ vectoriel vers G.`,
+        formula: `π*(P(${startPos[0]},${startPos[1]})) = ${startPolicy.bestAction ?? 'Non entraînée'}`,
+        liveExample: `${qTable.filter((r) => r.some((v) => v !== 0)).length} / 100 états disposent de valeurs Q non nulles.`,
         highlightCells: new Set(journey?.positions.map(posKey) ?? []),
       },
       {
         num: 9,
-        title: 'Cycle-Safe Final Path Extraction',
-        summary: `Starting at S, the extractor follows highest positive Q transitions while tracking visited cells and dead ends so no loop can ever trap the robot.`,
-        formula: `Extracted Path Moves = ${journey ? journey.finalPathLength : 'Pending training'}`,
+        shortTitle: 'Extraction',
+        title: 'Extraction du chemin sans boucle',
+        summary: `Depuis S, l'extracteur suit les transitions de plus fort Q positif tout en mémorisant les cases visitées et culs-de-sac pour éviter toute boucle infinie.`,
+        formula: `Déplacements du chemin extrait = ${journey ? journey.finalPathLength : 'En attente d’entraînement'}`,
         liveExample: journey
-          ? `Extracted a loop-free route of ${journey.finalPathLength} moves with ${journey.repeatedVisits} repeated visits.`
-          : `Train the agent to extract a complete obstacle-free trajectory.`,
+          ? `Itinéraire sans boucle extrait en ${journey.finalPathLength} pas (${journey.repeatedVisits} revisites).`
+          : `Entraînez l'agent pour extraire une trajectoire complète sans collision.`,
         highlightCells: new Set(journey?.positions.map(posKey) ?? []),
       },
       {
         num: 10,
-        title: 'Robot Reaching Goal G',
-        summary: `The robot executes the learned policy step by step until entering terminal Goal P(${goalPos[0]},${goalPos[1]}), receiving +10.0 and ending the episode.`,
-        formula: `Terminal State P(${goalPos[0]},${goalPos[1]}) → max Q(G, a') = 0`,
+        shortTitle: 'Arrivée G',
+        title: 'Arrivée du robot sur la cible G',
+        summary: `Le robot exécute la politique apprise étape par étape jusqu'à entrer dans l'état terminal P(${goalPos[0]},${goalPos[1]}), recevant +10.0 et clôturant l'épisode.`,
+        formula: `État terminal P(${goalPos[0]},${goalPos[1]}) → max Q(G, a') = 0`,
         liveExample: lastStep
-          ? `Final step #${lastStep.stepNumber} arrived at P(${lastStep.to[0]},${lastStep.to[1]}) with cumulative reward ${lastStep.cumulativeReward.toFixed(2)}.`
-          : `Click Run Robot after training to watch the final arrival at P(${goalPos[0]},${goalPos[1]}).`,
+          ? `La dernière étape #${lastStep.stepNumber} a atteint P(${lastStep.to[0]},${lastStep.to[1]}) avec un cumul de ${lastStep.cumulativeReward.toFixed(2)}.`
+          : `Cliquez sur « Lancer le robot » après l'entraînement pour observer l'arrivée en P(${goalPos[0]},${goalPos[1]}).`,
         highlightCells: new Set([posKey(goalPos), ...(journey?.positions.map(posKey) ?? [])]),
       },
     ],
@@ -178,10 +201,10 @@ export function LearnHowRobotThinks({
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-slate-200">
         <div>
           <h3 className="text-xl font-bold tracking-tight text-slate-900">
-            Learn How the Robot Thinks — 10-Stage Visual Walkthrough
+            Apprendre comment pense le robot — Visite guidée en 10 étapes
           </h3>
           <p className="text-sm text-slate-600 mt-1">
-            Step through the exact internal lifecycle of the agent using live coordinates and Q-values from your current 10×10 board.
+            Parcourez le cycle interne complet de l&apos;agent en utilisant les coordonnées et valeurs Q réelles de votre grille 10×10 active.
           </p>
         </div>
 
@@ -193,10 +216,10 @@ export function LearnHowRobotThinks({
             className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white hover:bg-slate-100 disabled:opacity-50 border border-slate-300 rounded-lg cursor-pointer"
           >
             <ChevronLeft className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Prev</span>
+            <span>Précédent</span>
           </button>
           <span className="font-mono text-xs tabular-nums text-slate-800 px-2">
-            Stage {activeStage.num} / 10
+            Étape {activeStage.num} / 10
           </span>
           <button
             type="button"
@@ -204,13 +227,13 @@ export function LearnHowRobotThinks({
             onClick={() => setStageIdx((s) => Math.min(stages.length - 1, s + 1))}
             className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white hover:bg-slate-100 disabled:opacity-50 border border-slate-300 rounded-lg cursor-pointer"
           >
-            <span>Next</span>
+            <span>Suivant</span>
             <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
           </button>
         </div>
       </div>
 
-      {/* Stage selector strip */}
+      {/* Bandeau de sélection des 10 étapes */}
       <div className="grid grid-cols-2 sm:grid-cols-5 lg:grid-cols-10 gap-1.5">
         {stages.map((st, idx) => (
           <button
@@ -223,13 +246,13 @@ export function LearnHowRobotThinks({
                 : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
             }`}
           >
-            <span className="block font-mono text-[10px] opacity-80">Stage {st.num}</span>
-            <span className="block truncate text-[11px]">{st.title.split(' ')[0]}</span>
+            <span className="block font-mono text-[10px] opacity-80">Étape {st.num}</span>
+            <span className="block truncate text-[11px]">{st.shortTitle}</span>
           </button>
         ))}
       </div>
 
-      {/* Stage Detail + Mini Live Grid */}
+      {/* Détail de l'étape + mini grille en direct */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
         <div className="lg:col-span-7 bg-white border border-slate-200 rounded-xl p-5 space-y-4">
           <div className="flex items-center justify-between">
@@ -244,7 +267,7 @@ export function LearnHowRobotThinks({
             {activeStage.formula}
           </div>
           <p className="text-xs leading-relaxed text-blue-900 bg-blue-50 border border-blue-200 rounded-lg px-3.5 py-2.5">
-            <strong className="font-semibold">Live Project State: </strong>
+            <strong className="font-semibold">État réel du projet : </strong>
             {activeStage.liveExample}
           </p>
         </div>

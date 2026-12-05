@@ -1,6 +1,19 @@
+/**
+ * @file ExperimentsAndReports.tsx
+ * @description Sections 07 (Historique des expériences et comparaison) et 08
+ * (Rapport technique du parcours du robot) de la plateforme GridPath.
+ *
+ * Responsabilités :
+ * - Sauvegarder, comparer, rejouer et supprimer les expériences enregistrées.
+ * - Exporter les données d'entraînement et de trajectoire au format CSV, JSON et PDF.
+ * - Fournir un aperçu imprimable complet (grille, hyperparamètres, courbe de
+ *   convergence et journal étape par étape des déplacements).
+ */
+
 import { useMemo, useState } from 'react';
 import { Download, FileDown, FileSpreadsheet, Play, Printer, Save, Trash2 } from 'lucide-react';
 import {
+  DecisionType,
   EpisodeMetrics,
   GRID_SIZE,
   Position,
@@ -10,6 +23,7 @@ import {
 } from '../qLearningEngine';
 import { generateJourneyReportPdfBlob } from '../utils/pdfReport';
 
+/** Propriétés attendues par le module Expériences et Rapports. */
 interface ExperimentsAndReportsProps {
   experiments: SavedExperiment[];
   onSaveCurrentExperiment: () => void;
@@ -42,6 +56,13 @@ interface ExperimentsAndReportsProps {
   };
 }
 
+/**
+ * Déclenche le téléchargement navigateur d'un contenu textuel ou binaire (Blob).
+ *
+ * @param content Contenu brut ou Blob déjà construit (ex. PDF).
+ * @param filename Nom du fichier proposé à l'utilisateur.
+ * @param mimeType Type MIME du fichier.
+ */
 function downloadBlob(content: BlobPart, filename: string, mimeType: string) {
   const blob = content instanceof Blob ? content : new Blob([content], { type: mimeType });
   const url = URL.createObjectURL(blob);
@@ -54,44 +75,72 @@ function downloadBlob(content: BlobPart, filename: string, mimeType: string) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+/**
+ * Convertit un libellé de type de décision interne en français lisible.
+ *
+ * @param decision Type de décision enregistré par l'agent.
+ * @returns Libellé français correspondant.
+ */
+function formatDecisionFr(decision: DecisionType): string {
+  switch (decision) {
+    case 'exploitation':
+      return 'Exploitation (max Q)';
+    case 'exploration':
+      return 'Exploration (ε)';
+    case 'tie-break':
+      return 'Départage (distance cible)';
+  }
+}
+
+/**
+ * Sérialise une expérience complète (résumé, étapes du parcours et historique
+ * des épisodes) au format CSV structuré.
+ *
+ * @param exp Expérience sauvegardée à exporter.
+ * @returns Chaîne CSV encodée avec séparateur virgule.
+ */
 export function exportExperimentToCsv(exp: SavedExperiment): string {
   const lines: string[] = [
-    'Section,Key,Value',
-    `Summary,Experiment ID,${exp.id}`,
-    `Summary,Date,${exp.createdAt}`,
-    `Summary,Episodes,${exp.numEpisodes}`,
-    `Summary,Alpha,${exp.alpha}`,
-    `Summary,Gamma,${exp.gamma}`,
-    `Summary,Initial Epsilon,${exp.initialEpsilon}`,
-    `Summary,Final Epsilon,${exp.finalEpsilon.toFixed(4)}`,
-    `Summary,Success Rate (%),${exp.successRate.toFixed(2)}`,
-    `Summary,Average Reward,${exp.averageReward.toFixed(4)}`,
-    `Summary,Final Path Length,${exp.finalPathLength ?? 'N/A'}`,
-    `Summary,Verified Optimal,${exp.isPathOptimalVerified}`,
-    `Summary,Preset,${exp.presetName}`,
+    'Section,Clé,Valeur',
+    `Résumé,Identifiant,${exp.id}`,
+    `Résumé,Date,${exp.createdAt}`,
+    `Résumé,Épisodes,${exp.numEpisodes}`,
+    `Résumé,Alpha,${exp.alpha}`,
+    `Résumé,Gamma,${exp.gamma}`,
+    `Résumé,Epsilon initial,${exp.initialEpsilon}`,
+    `Résumé,Epsilon final,${exp.finalEpsilon.toFixed(4)}`,
+    `Résumé,Taux de réussite (%),${exp.successRate.toFixed(2)}`,
+    `Résumé,Récompense moyenne,${exp.averageReward.toFixed(4)}`,
+    `Résumé,Longueur trajectoire finale,${exp.finalPathLength ?? 'N/D'}`,
+    `Résumé,Optimalité BFS vérifiée,${exp.isPathOptimalVerified ? 'Oui' : 'Non'}`,
+    `Résumé,Scénario,${exp.presetName}`,
     '',
-    'Step,From,To,Action,Decision Type,Immediate Reward,Cumulative Reward,Strawberry Collected',
+    'Étape,Origine,Destination,Action,Type de décision,Récompense immédiate,Récompense cumulée,Fraise collectée',
   ];
 
   if (exp.journey) {
     for (const s of exp.journey.steps) {
       lines.push(
-        `${s.stepNumber},"P(${s.from[0]},${s.from[1]})","P(${s.to[0]},${s.to[1]})",${s.action},${s.decisionType},${s.immediateReward.toFixed(4)},${s.cumulativeReward.toFixed(4)},${s.strawberryCollected}`,
+        `${s.stepNumber},"P(${s.from[0]},${s.from[1]})","P(${s.to[0]},${s.to[1]})",${s.action},"${formatDecisionFr(s.decisionType)}",${s.immediateReward.toFixed(4)},${s.cumulativeReward.toFixed(4)},${s.strawberryCollected ? 'Oui' : 'Non'}`,
       );
     }
   }
 
   lines.push('');
-  lines.push('Episode,Reward,Average Reward,Success Rate (%),Epsilon,Steps,Reached Goal,Max |DeltaQ|');
+  lines.push('Épisode,Récompense,Récompense moyenne,Taux de réussite (%),Epsilon,Pas,Objectif atteint,Max |DeltaQ|');
   for (const ep of exp.episodeHistory) {
     lines.push(
-      `${ep.episode},${ep.reward.toFixed(4)},${ep.avgReward.toFixed(4)},${ep.successRate.toFixed(2)},${ep.epsilon.toFixed(4)},${ep.steps},${ep.reachedGoal},${ep.maxQDelta.toFixed(4)}`,
+      `${ep.episode},${ep.reward.toFixed(4)},${ep.avgReward.toFixed(4)},${ep.successRate.toFixed(2)},${ep.epsilon.toFixed(4)},${ep.steps},${ep.reachedGoal ? 'Oui' : 'Non'},${ep.maxQDelta.toFixed(4)}`,
     );
   }
 
   return lines.join('\n');
 }
 
+/**
+ * Composant principal gérant l'historique des expériences, la comparaison
+ * côte à côte et la génération du rapport technique multi-formats.
+ */
 export function ExperimentsAndReports({
   experiments,
   onSaveCurrentExperiment,
@@ -116,13 +165,13 @@ export function ExperimentsAndReports({
     [experiments, compareB],
   );
 
-  // Build report payload either from live session or selected saved experiment
+  // Construit les données du rapport à partir de la session en direct ou d'une expérience archivée
   const reportData = useMemo(() => {
     const saved = experiments.find((e) => e.id === reportTargetId);
     if (saved) {
       return {
         id: saved.id,
-        date: new Date(saved.createdAt).toLocaleString(),
+        date: new Date(saved.createdAt).toLocaleString('fr-FR'),
         episodes: saved.numEpisodes,
         alpha: saved.alpha,
         gamma: saved.gamma,
@@ -143,8 +192,8 @@ export function ExperimentsAndReports({
     }
 
     return {
-      id: 'LIVE-SESSION',
-      date: new Date().toLocaleString(),
+      id: 'SESSION-DIRECT',
+      date: new Date().toLocaleString('fr-FR'),
       episodes: liveSession.episode,
       alpha: liveSession.alpha,
       gamma: liveSession.gamma,
@@ -197,7 +246,7 @@ export function ExperimentsAndReports({
     };
     downloadBlob(
       exportExperimentToCsv(syntheticExp),
-      `gridpath_report_${reportData.id}.csv`,
+      `gridpath_rapport_${reportData.id}.csv`,
       'text/csv;charset=utf-8',
     );
   };
@@ -205,7 +254,7 @@ export function ExperimentsAndReports({
   const handleExportReportJson = () => {
     downloadBlob(
       JSON.stringify(reportData, null, 2),
-      `gridpath_report_${reportData.id}.json`,
+      `gridpath_rapport_${reportData.id}.json`,
       'application/json',
     );
   };
@@ -213,11 +262,11 @@ export function ExperimentsAndReports({
   const handleDownloadPdf = () => {
     try {
       const pdfBlob = generateJourneyReportPdfBlob(reportData);
-      downloadBlob(pdfBlob, `gridpath_report_${reportData.id}.pdf`, 'application/pdf');
-      setReportNotice(`Downloaded PDF report: gridpath_report_${reportData.id}.pdf`);
+      downloadBlob(pdfBlob, `gridpath_rapport_${reportData.id}.pdf`, 'application/pdf');
+      setReportNotice(`Rapport PDF téléchargé : gridpath_rapport_${reportData.id}.pdf`);
     } catch (err) {
       setReportNotice(
-        `Could not generate PDF: ${err instanceof Error ? err.message : 'unknown error'}`,
+        `Impossible de générer le PDF : ${err instanceof Error ? err.message : 'erreur inconnue'}`,
       );
     }
   };
@@ -235,14 +284,14 @@ export function ExperimentsAndReports({
       window.print();
       if (inIframe) {
         setReportNotice(
-          'Print dialog requested. Embedded preview frames often block browser printing—click Save PDF to download a printable PDF file directly.',
+          "Boîte d'impression demandée. Les fenêtres d'aperçu intégrées bloquent souvent l'impression navigateur : cliquez sur « Enregistrer en PDF » pour télécharger directement le rapport imprimable.",
         );
       } else {
         setReportNotice(null);
       }
     } catch {
       setReportNotice(
-        'Browser print dialog is blocked in this frame. Click Save PDF to download the printable PDF file.',
+        "L'impression navigateur est bloquée dans ce cadre. Cliquez sur « Enregistrer en PDF » pour télécharger le fichier PDF imprimable.",
       );
     }
   };
@@ -256,7 +305,7 @@ export function ExperimentsAndReports({
     [reportData.journey],
   );
 
-  // Mini reward chart SVG for report
+  // Mini courbe SVG de convergence de la récompense moyenne dans le rapport
   const reportRewardCurve = useMemo(() => {
     const hist = reportData.episodeHistory;
     if (hist.length === 0) return null;
@@ -291,15 +340,15 @@ export function ExperimentsAndReports({
 
   return (
     <div className="space-y-14">
-      {/* Feature 6: Training Experiment History */}
+      {/* Section 07 : Historique des expériences */}
       <div id="experiments" className="scroll-mt-20 space-y-6 print:hidden">
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-5 border-b border-slate-200">
           <div>
             <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 [text-wrap:balance]">
-              07. Training Experiment History &amp; Comparison
+              07. Historique des expériences et comparaison
             </h2>
             <p className="mt-2 text-base text-slate-600 max-w-2xl">
-              Completed runs are persisted locally so you can compare hyperparameters, replay saved successful journeys, or export CSV and JSON archives.
+              Les sessions terminées sont conservées localement afin de comparer vos hyperparamètres, rejouer un parcours archivé ou exporter des archives CSV et JSON.
             </p>
           </div>
 
@@ -311,7 +360,7 @@ export function ExperimentsAndReports({
               className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 disabled:opacity-50 rounded-lg transition-colors min-h-[40px] cursor-pointer whitespace-nowrap"
             >
               <Save className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Save Current Experiment</span>
+              <span>Enregistrer l&apos;expérience</span>
             </button>
             <button
               type="button"
@@ -319,14 +368,14 @@ export function ExperimentsAndReports({
               onClick={() =>
                 downloadBlob(
                   JSON.stringify(experiments, null, 2),
-                  'gridpath_all_experiments.json',
+                  'gridpath_toutes_experiences.json',
                   'application/json',
                 )
               }
               className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 bg-white hover:bg-slate-50 disabled:opacity-50 border border-slate-300 rounded-lg transition-colors min-h-[40px] cursor-pointer whitespace-nowrap"
             >
               <Download className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Export All JSON</span>
+              <span>Exporter tout (JSON)</span>
             </button>
           </div>
         </div>
@@ -334,10 +383,10 @@ export function ExperimentsAndReports({
         {experiments.length === 0 ? (
           <div className="bg-white border border-dashed border-slate-300 rounded-xl p-8 text-center">
             <p className="text-sm font-semibold text-slate-900">
-              No Saved Experiments Yet
+              Aucune expérience enregistrée pour le moment
             </p>
             <p className="text-xs text-slate-500 mt-1">
-              Complete a training run (auto-saved) or click Save Current Experiment after running episodes to record results here.
+              Terminez un cycle d&apos;entraînement (sauvegarde automatique) ou cliquez sur « Enregistrer l&apos;expérience » après quelques épisodes.
             </p>
           </div>
         ) : (
@@ -346,15 +395,15 @@ export function ExperimentsAndReports({
               <table className="w-full text-left text-xs border-collapse">
                 <thead className="bg-slate-50 border-b border-slate-200 text-slate-700 font-semibold">
                   <tr>
-                    <th className="py-3 px-3 font-mono">Experiment</th>
-                    <th className="py-3 px-3">Timestamp</th>
-                    <th className="py-3 px-3 font-mono text-right">Episodes</th>
+                    <th className="py-3 px-3 font-mono">Expérience</th>
+                    <th className="py-3 px-3">Date / heure</th>
+                    <th className="py-3 px-3 font-mono text-right">Épisodes</th>
                     <th className="py-3 px-3 font-mono text-right">α / γ</th>
                     <th className="py-3 px-3 font-mono text-right">ε₀ → ε</th>
-                    <th className="py-3 px-3 font-mono text-right">Success</th>
-                    <th className="py-3 px-3 font-mono text-right">Avg Reward</th>
-                    <th className="py-3 px-3 font-mono text-right">Path</th>
-                    <th className="py-3 px-3">Environment</th>
+                    <th className="py-3 px-3 font-mono text-right">Réussite</th>
+                    <th className="py-3 px-3 font-mono text-right">Rép. moy.</th>
+                    <th className="py-3 px-3 font-mono text-right">Chemin</th>
+                    <th className="py-3 px-3">Environnement</th>
                     <th className="py-3 px-3 text-right">Actions</th>
                   </tr>
                 </thead>
@@ -363,7 +412,7 @@ export function ExperimentsAndReports({
                     <tr key={exp.id} className="hover:bg-slate-50">
                       <td className="py-2.5 px-3 font-semibold text-slate-900">{exp.id}</td>
                       <td className="py-2.5 px-3 font-sans text-slate-600 whitespace-nowrap">
-                        {new Date(exp.createdAt).toLocaleString()}
+                        {new Date(exp.createdAt).toLocaleString('fr-FR')}
                       </td>
                       <td className="py-2.5 px-3 text-right text-slate-800">{exp.numEpisodes}</td>
                       <td className="py-2.5 px-3 text-right text-slate-800">
@@ -379,11 +428,11 @@ export function ExperimentsAndReports({
                         {exp.averageReward.toFixed(2)}
                       </td>
                       <td className="py-2.5 px-3 text-right text-blue-700">
-                        {exp.finalPathLength !== null ? `${exp.finalPathLength}m` : '--'}
+                        {exp.finalPathLength !== null ? `${exp.finalPathLength} pas` : '--'}
                       </td>
                       <td className="py-2.5 px-3 font-sans text-slate-600 whitespace-nowrap">
-                        {exp.presetName} ({exp.environment.obstacles.length} obs
-                        {exp.environment.strawberriesEnabled ? ', Berry' : ''})
+                        {exp.presetName} ({exp.environment.obstacles.length} obs.
+                        {exp.environment.strawberriesEnabled ? ', Fraises' : ''})
                       </td>
                       <td className="py-2.5 px-3 font-sans text-right whitespace-nowrap">
                         <div className="inline-flex items-center gap-1.5">
@@ -391,11 +440,11 @@ export function ExperimentsAndReports({
                             type="button"
                             disabled={!exp.journey}
                             onClick={() => onReplayExperiment(exp)}
-                            title="Replay saved journey"
+                            title="Rejouer le parcours enregistré"
                             className="px-2 py-1 text-[11px] font-medium text-blue-700 bg-blue-50 hover:bg-blue-100 disabled:opacity-40 rounded cursor-pointer inline-flex items-center gap-1"
                           >
                             <Play className="w-3 h-3" aria-hidden="true" />
-                            Replay
+                            Rejouer
                           </button>
                           <button
                             type="button"
@@ -406,7 +455,7 @@ export function ExperimentsAndReports({
                                 'text/csv;charset=utf-8',
                               )
                             }
-                            title="Export CSV"
+                            title="Exporter en CSV"
                             className="px-2 py-1 text-[11px] font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded cursor-pointer"
                           >
                             CSV
@@ -420,7 +469,7 @@ export function ExperimentsAndReports({
                                 'application/json',
                               )
                             }
-                            title="Export JSON"
+                            title="Exporter en JSON"
                             className="px-2 py-1 text-[11px] font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded cursor-pointer"
                           >
                             JSON
@@ -428,8 +477,8 @@ export function ExperimentsAndReports({
                           <button
                             type="button"
                             onClick={() => onDeleteExperiment(exp.id)}
-                            title="Delete experiment"
-                            aria-label={`Delete experiment ${exp.id}`}
+                            title="Supprimer l'expérience"
+                            aria-label={`Supprimer l'expérience ${exp.id}`}
                             className="p-1 text-slate-500 hover:text-red-700 hover:bg-red-50 rounded cursor-pointer"
                           >
                             <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
@@ -442,41 +491,41 @@ export function ExperimentsAndReports({
               </table>
             </div>
 
-            {/* Side-by-Side Experiment Comparison */}
+            {/* Comparaison côte à côte de deux expériences */}
             {experiments.length >= 2 && expA && expB && (
               <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-200">
                   <div>
                     <h3 className="text-base font-semibold text-slate-900">
-                      Compare Two Experiments
+                      Comparer deux expériences
                     </h3>
                     <p className="text-xs text-slate-500">
-                      Select any two recorded runs to compare convergence, rewards, and hyperparameters.
+                      Sélectionnez deux exécutions archivées pour comparer la convergence, les récompenses et les hyperparamètres.
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2 text-xs">
                     <select
-                      aria-label="Experiment A"
+                      aria-label="Expérience A"
                       value={expA.id}
                       onChange={(e) => setCompareA(e.target.value)}
                       className="px-2.5 py-1.5 font-mono bg-slate-50 border border-slate-200 rounded-lg"
                     >
                       {experiments.map((e) => (
                         <option key={e.id} value={e.id}>
-                          A: {e.id} ({e.numEpisodes} ep)
+                          A : {e.id} ({e.numEpisodes} ép.)
                         </option>
                       ))}
                     </select>
-                    <span className="text-slate-400">vs</span>
+                    <span className="text-slate-400">contre</span>
                     <select
-                      aria-label="Experiment B"
+                      aria-label="Expérience B"
                       value={expB.id}
                       onChange={(e) => setCompareB(e.target.value)}
                       className="px-2.5 py-1.5 font-mono bg-slate-50 border border-slate-200 rounded-lg"
                     >
                       {experiments.map((e) => (
                         <option key={e.id} value={e.id}>
-                          B: {e.id} ({e.numEpisodes} ep)
+                          B : {e.id} ({e.numEpisodes} ép.)
                         </option>
                       ))}
                     </select>
@@ -486,45 +535,45 @@ export function ExperimentsAndReports({
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 text-xs font-mono tabular-nums">
                   {[
                     {
-                      label: 'Success Rate',
+                      label: 'Taux de réussite',
                       a: `${expA.successRate.toFixed(1)}%`,
                       b: `${expB.successRate.toFixed(1)}%`,
-                      delta: `${(expA.successRate - expB.successRate >= 0 ? '+' : '')}${(expA.successRate - expB.successRate).toFixed(1)}%`,
+                      delta: `${expA.successRate - expB.successRate >= 0 ? '+' : ''}${(expA.successRate - expB.successRate).toFixed(1)}%`,
                     },
                     {
-                      label: 'Average Reward',
+                      label: 'Récompense moyenne',
                       a: expA.averageReward.toFixed(2),
                       b: expB.averageReward.toFixed(2),
-                      delta: `${(expA.averageReward - expB.averageReward >= 0 ? '+' : '')}${(expA.averageReward - expB.averageReward).toFixed(2)}`,
+                      delta: `${expA.averageReward - expB.averageReward >= 0 ? '+' : ''}${(expA.averageReward - expB.averageReward).toFixed(2)}`,
                     },
                     {
-                      label: 'Learned Path Length',
-                      a: expA.finalPathLength !== null ? `${expA.finalPathLength} moves` : '--',
-                      b: expB.finalPathLength !== null ? `${expB.finalPathLength} moves` : '--',
+                      label: 'Longueur trajectoire apprise',
+                      a: expA.finalPathLength !== null ? `${expA.finalPathLength} pas` : '--',
+                      b: expB.finalPathLength !== null ? `${expB.finalPathLength} pas` : '--',
                       delta:
                         expA.finalPathLength !== null && expB.finalPathLength !== null
-                          ? `${expA.finalPathLength - expB.finalPathLength} moves`
+                          ? `${expA.finalPathLength - expB.finalPathLength} pas`
                           : '--',
                     },
                     {
-                      label: 'Hyperparameters (α / γ)',
+                      label: 'Hyperparamètres (α / γ)',
                       a: `${expA.alpha.toFixed(2)} / ${expA.gamma.toFixed(2)}`,
                       b: `${expB.alpha.toFixed(2)} / ${expB.gamma.toFixed(2)}`,
-                      delta: `${expA.numEpisodes} vs ${expB.numEpisodes} ep`,
+                      delta: `${expA.numEpisodes} vs ${expB.numEpisodes} ép.`,
                     },
                   ].map((item) => (
                     <div key={item.label} className="bg-slate-50 border border-slate-200 rounded-lg p-3.5 space-y-1.5">
                       <span className="font-sans text-slate-500">{item.label}</span>
                       <div className="flex justify-between">
-                        <span className="text-slate-600">A:</span>
+                        <span className="text-slate-600">A :</span>
                         <span className="font-semibold text-slate-900">{item.a}</span>
                       </div>
                       <div className="flex justify-between">
-                        <span className="text-slate-600">B:</span>
+                        <span className="text-slate-600">B :</span>
                         <span className="font-semibold text-slate-900">{item.b}</span>
                       </div>
                       <div className="pt-1 border-t border-slate-200 flex justify-between">
-                        <span className="text-slate-500">Diff (A−B):</span>
+                        <span className="text-slate-500">Écart (A−B) :</span>
                         <span className="font-semibold text-blue-700">{item.delta}</span>
                       </div>
                     </div>
@@ -536,29 +585,29 @@ export function ExperimentsAndReports({
         )}
       </div>
 
-      {/* Feature 8: Robot Journey Report */}
+      {/* Section 08 : Rapport technique du parcours du robot */}
       <div id="reports" className="scroll-mt-20 bg-white border border-slate-200 rounded-xl p-6 sm:p-8 space-y-8">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-5 border-b border-slate-200">
           <div>
             <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 [text-wrap:balance]">
-              08. Technical Robot Journey Report
+              08. Rapport technique du parcours
             </h2>
             <p className="mt-1.5 text-sm text-slate-600">
-              Complete laboratory report for the active training run or any saved experiment, ready for CSV, JSON, or Print/PDF export.
+              Rapport de laboratoire complet pour la session active ou toute expérience archivée, prêt pour l&apos;export CSV, JSON ou Impression / PDF.
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5 print:hidden">
             <select
-              aria-label="Select report source"
+              aria-label="Sélectionner la source du rapport"
               value={reportTargetId}
               onChange={(e) => setReportTargetId(e.target.value)}
               className="px-3 py-2 text-xs font-mono bg-slate-50 border border-slate-200 rounded-lg text-slate-800"
             >
-              <option value="live">Live Session ({liveSession.episode} episodes)</option>
+              <option value="live">Session en direct ({liveSession.episode} épisodes)</option>
               {experiments.map((e) => (
                 <option key={e.id} value={e.id}>
-                  {e.id} ({e.numEpisodes} ep · {e.successRate.toFixed(0)}%)
+                  {e.id} ({e.numEpisodes} ép. · {e.successRate.toFixed(0)}%)
                 </option>
               ))}
             </select>
@@ -569,7 +618,7 @@ export function ExperimentsAndReports({
               className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 bg-white hover:bg-slate-50 border border-slate-300 rounded-lg cursor-pointer min-h-[40px]"
             >
               <FileSpreadsheet className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Export CSV</span>
+              <span>Exporter CSV</span>
             </button>
 
             <button
@@ -578,7 +627,7 @@ export function ExperimentsAndReports({
               className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 bg-white hover:bg-slate-50 border border-slate-300 rounded-lg cursor-pointer min-h-[40px]"
             >
               <Download className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Export JSON</span>
+              <span>Exporter JSON</span>
             </button>
 
             <button
@@ -587,7 +636,7 @@ export function ExperimentsAndReports({
               className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 bg-white hover:bg-slate-50 border border-slate-300 rounded-lg cursor-pointer min-h-[40px]"
             >
               <Printer className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Print</span>
+              <span>Imprimer</span>
             </button>
 
             <button
@@ -596,7 +645,7 @@ export function ExperimentsAndReports({
               className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg cursor-pointer min-h-[40px]"
             >
               <FileDown className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Save PDF</span>
+              <span>Enregistrer en PDF</span>
             </button>
           </div>
         </div>
@@ -612,17 +661,17 @@ export function ExperimentsAndReports({
               onClick={() => setReportNotice(null)}
               className="text-blue-700 hover:text-blue-900 font-semibold cursor-pointer shrink-0"
             >
-              Dismiss
+              Fermer
             </button>
           </div>
         )}
 
-        {/* Report Body */}
+        {/* Corps du rapport */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-          {/* Snapshot Grid + Learned Trajectory */}
+          {/* Aperçu grille + trajectoire apprise */}
           <div className="lg:col-span-5 space-y-4">
             <h3 className="text-sm font-semibold text-slate-900">
-              Environment &amp; Trajectory Snapshot ({reportData.id})
+              Instantané de l&apos;environnement et trajectoire ({reportData.id})
             </h3>
             <div className="relative mx-auto max-w-[300px] aspect-square bg-slate-50 border border-slate-200 rounded-lg p-2">
               <div className="grid grid-cols-10 grid-rows-10 w-full h-full gap-0.5">
@@ -684,43 +733,43 @@ export function ExperimentsAndReports({
             </div>
           </div>
 
-          {/* Configuration, Reward Stats & Chart */}
+          {/* Configuration, indicateurs et courbe de convergence */}
           <div className="lg:col-span-7 space-y-5">
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs font-mono tabular-nums">
               <div className="bg-slate-50 border border-slate-200 rounded-lg p-3">
-                <span className="font-sans text-slate-500">Report Timestamp</span>
+                <span className="font-sans text-slate-500">Horodatage</span>
                 <p className="mt-1 font-sans font-semibold text-slate-900 truncate">{reportData.date}</p>
               </div>
               <div className="bg-slate-50 border border-slate-200 rounded-lg p-3">
-                <span className="font-sans text-slate-500">Episodes / Duration</span>
+                <span className="font-sans text-slate-500">Épisodes / Durée</span>
                 <p className="mt-1 font-semibold text-slate-900">
                   {reportData.episodes} ({reportData.trainingDurationMs.toFixed(1)} ms)
                 </p>
               </div>
               <div className="bg-slate-50 border border-slate-200 rounded-lg p-3">
-                <span className="font-sans text-slate-500">Hyperparameters</span>
+                <span className="font-sans text-slate-500">Hyperparamètres</span>
                 <p className="mt-1 font-semibold text-slate-900">
-                  α={reportData.alpha} · γ={reportData.gamma} · seed={reportData.seed ?? 'rnd'}
+                  α={reportData.alpha} · γ={reportData.gamma} · graine={reportData.seed ?? 'aléa'}
                 </p>
               </div>
               <div className="bg-slate-50 border border-slate-200 rounded-lg p-3">
-                <span className="font-sans text-slate-500">Success Rate</span>
+                <span className="font-sans text-slate-500">Taux de réussite</span>
                 <p className="mt-1 font-semibold text-emerald-700">
                   {reportData.successRate.toFixed(1)}%
                 </p>
               </div>
               <div className="bg-slate-50 border border-slate-200 rounded-lg p-3">
-                <span className="font-sans text-slate-500">Average / Journey Reward</span>
+                <span className="font-sans text-slate-500">Rép. moy. / Parcours</span>
                 <p className="mt-1 font-semibold text-slate-900">
                   {reportData.averageReward.toFixed(2)} /{' '}
                   {reportData.journey ? reportData.journey.totalReward.toFixed(2) : '--'}
                 </p>
               </div>
               <div className="bg-slate-50 border border-slate-200 rounded-lg p-3">
-                <span className="font-sans text-slate-500">Final Path &amp; Optimality</span>
+                <span className="font-sans text-slate-500">Trajectoire et optimalité</span>
                 <p className="mt-1 font-semibold text-blue-700">
-                  {reportData.finalPathLength !== null ? `${reportData.finalPathLength} moves` : '--'}{' '}
-                  {reportData.isPathOptimalVerified ? '(BFS Optimal)' : ''}
+                  {reportData.finalPathLength !== null ? `${reportData.finalPathLength} pas` : '--'}{' '}
+                  {reportData.isPathOptimalVerified ? '(Optimal BFS)' : ''}
                 </p>
               </div>
             </div>
@@ -728,7 +777,7 @@ export function ExperimentsAndReports({
             {reportRewardCurve && (
               <div className="bg-slate-50 border border-slate-200 rounded-lg p-4">
                 <p className="text-xs font-semibold text-slate-700 mb-2">
-                  Average Reward Convergence Curve
+                  Courbe de convergence de la récompense moyenne
                 </p>
                 <svg viewBox={`0 0 ${reportRewardCurve.w} ${reportRewardCurve.h}`} className="w-full h-auto">
                   <text x={reportRewardCurve.padL - 5} y={reportRewardCurve.padT + 4} textAnchor="end" className="fill-slate-400 text-[9px] font-mono">
@@ -750,29 +799,29 @@ export function ExperimentsAndReports({
             )}
 
             <p className="text-xs leading-relaxed text-slate-600">
-              <strong className="text-slate-900">Algorithm Summary: </strong>
-              Tabular off-policy Q-learning over 100 discrete states and 4 directional actions (H, B, G, D) using Bellman updates Q(s,a) ← Q(s,a) + α[R + γ max Q(s&apos;,a&apos;) − Q(s,a)], Euclidean shaping R = 1/dist(P,G), obstacle penalty -10, and terminal goal reward +10.0.
+              <strong className="text-slate-900">Synthèse de l&apos;algorithme : </strong>
+              Q-Learning tabulaire hors-politique sur 100 états discrets et 4 actions directionnelles (H, B, G, D) avec mise à jour de Bellman Q(s,a) ← Q(s,a) + α[R + γ max Q(s&apos;,a&apos;) − Q(s,a)], récompense euclidienne R = 1/dist(P,G), pénalité d&apos;obstacle -10 et récompense terminale +10.0 à l&apos;arrivée en G.
             </p>
           </div>
         </div>
 
-        {/* Step-by-Step Movement History Table inside Report */}
+        {/* Journal détaillé des déplacements dans le rapport */}
         {reportData.journey && reportData.journey.steps.length > 0 && (
           <div className="space-y-3">
             <h3 className="text-sm font-semibold text-slate-900">
-              Step-by-Step Journey Transcript ({reportData.journey.steps.length} moves)
+              Journal détaillé du parcours étape par étape ({reportData.journey.steps.length} déplacements)
             </h3>
             <div className="border border-slate-200 rounded-lg max-h-[260px] overflow-auto print:max-h-none print:overflow-visible">
               <table className="w-full text-left text-xs border-collapse">
                 <thead className="sticky top-0 bg-slate-50 border-b border-slate-200 text-slate-600">
                   <tr>
                     <th className="py-2 px-3 font-mono">#</th>
-                    <th className="py-2 px-3 font-mono">From</th>
-                    <th className="py-2 px-3 font-mono">To</th>
+                    <th className="py-2 px-3 font-mono">Origine</th>
+                    <th className="py-2 px-3 font-mono">Destination</th>
                     <th className="py-2 px-3 font-mono">Action</th>
-                    <th className="py-2 px-3">Decision</th>
-                    <th className="py-2 px-3 font-mono text-right">Reward</th>
-                    <th className="py-2 px-3 font-mono text-right">Cumulative</th>
+                    <th className="py-2 px-3">Décision</th>
+                    <th className="py-2 px-3 font-mono text-right">Récompense</th>
+                    <th className="py-2 px-3 font-mono text-right">Cumul</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 font-mono tabular-nums">
@@ -782,7 +831,7 @@ export function ExperimentsAndReports({
                       <td className="py-1.5 px-3">P({s.from[0]},{s.from[1]})</td>
                       <td className="py-1.5 px-3">P({s.to[0]},{s.to[1]})</td>
                       <td className="py-1.5 px-3 font-semibold text-blue-700">{s.action}</td>
-                      <td className="py-1.5 px-3 font-sans capitalize text-slate-700">{s.decisionType}</td>
+                      <td className="py-1.5 px-3 font-sans text-slate-700">{formatDecisionFr(s.decisionType)}</td>
                       <td className="py-1.5 px-3 text-right">+{s.immediateReward.toFixed(3)}</td>
                       <td className="py-1.5 px-3 text-right font-semibold">{s.cumulativeReward.toFixed(2)}</td>
                     </tr>

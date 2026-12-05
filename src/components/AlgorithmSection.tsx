@@ -1,98 +1,109 @@
+/**
+ * @file AlgorithmSection.tsx
+ * @description Référence mathématique complète de l'algorithme Q-Learning :
+ * - Calculateur interactif de la récompense euclidienne et de la mise à jour de Bellman.
+ * - 10 fiches théoriques détaillées illustrées par des exemples sur grille 10×10.
+ */
+
 import { useMemo, useState } from 'react';
 
+/** Fiches pédagogiques couvrant les 10 concepts clés du Q-Learning appliqué à GridPath. */
 const EDUCATIONAL_TOPICS = [
   {
     id: 'rl',
-    title: '1. What is Reinforcement Learning?',
-    formula: 'Agent → Action a_t → Environment → (State s_{t+1}, Reward R_{t+1})',
+    title: "1. Qu'est-ce que l'apprentissage par renforcement ?",
+    formula: 'Agent → Action a_t → Environnement → (État s_{t+1}, Récompense R_{t+1})',
     explanation:
-      'Reinforcement Learning (RL) is a sequential decision paradigm where an autonomous agent interacts with an unknown environment through trial and error, aiming to maximize cumulative future rewards without labeled supervision.',
+      "L'apprentissage par renforcement (RL) est un paradigme de décision séquentielle où un agent autonome interagit avec un environnement inconnu par essais et erreurs afin de maximiser ses récompenses cumulées futures sans étiquettes supervisées.",
     example:
-      'In GridPath, the robot starts with zero knowledge of obstacle coordinates and discovers safe routes solely from step feedback.',
+      'Dans GridPath, le robot ne connaît aucune coordonnée d’obstacle au départ et découvre des trajets sûrs uniquement grâce au signal de récompense.',
   },
   {
     id: 'qlearning',
-    title: '2. What is Q-Learning?',
-    formula: 'Model-Free Off-Policy TD Control → Q*(s, a)',
+    title: "2. Qu'est-ce que le Q-Learning ?",
+    formula: 'Contrôle TD hors-politique sans modèle → Q*(s, a)',
     explanation:
-      'Q-Learning is an off-policy, model-free temporal-difference algorithm that directly learns the optimal action-value function Q*(s, a)—the expected cumulative discounted return of taking action a in state s and following the optimal policy thereafter.',
+      "Le Q-Learning est un algorithme de différence temporelle (TD) sans modèle et hors-politique qui apprend directement la fonction de valeur d'action optimale Q*(s, a) — l'espérance de retour actualisé en exécutant l'action a dans l'état s puis en suivant la politique optimale.",
     example:
-      'Even when taking random exploratory steps, the Q-table updates toward the greedy best next action max Q(s\', a\').',
+      "Même lorsqu'il exécute un déplacement exploratoire aléatoire, la Q-table se met à jour en considérant la meilleure action suivante max Q(s', a').",
   },
   {
     id: 'state-action',
-    title: '3. State and Action Space',
-    formula: 'State s = x · 10 + y ∈ [0, 99] · Actions A = {H, B, G, D}',
+    title: "3. Espace d'états et d'actions",
+    formula: 'État s = x · 10 + y ∈ [0, 99] · Actions A = {H, B, G, D}',
     explanation:
-      'The 10×10 discrete board contains 100 states indexed row-major from P(0,0)=0 to P(9,9)=99. At every cell, only valid in-bounds, obstacle-free directional moves among H (Up), B (Down), G (Left), and D (Right) are allowed.',
+      'La grille discrète 10×10 contient 100 états indexés ligne par ligne de P(0,0)=0 à P(9,9)=99. À chaque case, seules les directions restant dans la grille et hors obstacle parmi H (Haut), B (Bas), G (Gauche) et D (Droite) sont autorisées.',
     example:
-      'At P(0,0), H and G are out of bounds, so valid actions are strictly {B, D}. At P(6,3), all 4 actions are valid.',
+      'En P(0,0), H et G sortiraient du plateau ; les actions valides sont strictement {B, D}. En P(6,3), les 4 actions sont valides.',
   },
   {
     id: 'reward',
-    title: '4. Euclidean Reward Function',
-    formula: 'R(obs) = -10 · R(free) = 1 / dist(P, G) · R(G) = +10.0',
+    title: '4. Fonction de récompense euclidienne',
+    formula: 'R(obs) = -10 · R(libre) = 1 / dist(P, G) · R(G) = +10.0',
     explanation:
-      'Following the professor specification, hitting an obstacle or boundary yields -10, free cells yield 1 / sqrt((x-gx)² + (y-gy)²) to reward geometric progress, and reaching terminal goal G yields +10.0 to avoid 1/0 division.',
+      "Selon le cahier des charges du professeur, heurter un obstacle ou sortir coûte -10, une case libre rapporte 1 / sqrt((x-gx)² + (y-gy)²) pour récompenser la proximité géométrique, et l'arrivée terminale en G attribue +10.0 afin d'éviter la division par zéro.",
     example:
-      'Stepping onto P(8,8) near G(9,9) gives dist = √2 ≈ 1.414 and reward R = 1 / 1.414 ≈ 0.707. Optional Strawberries add a once-per-episode bonus.',
+      'Passer par P(8,8) près de G(9,9) donne dist = √2 ≈ 1.414 et R = 1 / 1.414 ≈ 0.707. Les fraises optionnelles ajoutent un bonus unique par épisode.',
   },
   {
     id: 'qtable',
-    title: '5. The 100 × 4 Q-Table',
-    formula: 'Q ∈ ℝ^(100 × 4), initialized to 0.0',
+    title: '5. La Q-Table 100 × 4',
+    formula: 'Q ∈ ℝ^(100 × 4), initialisée à 0.0',
     explanation:
-      'Each of the 100 grid states maps to 4 scalar entries corresponding to [H, B, G, D]. Before training, every entry is 0.000; any state with all-zero valid entries is explicitly marked Untrained.',
+      'Chacun des 100 états stocke 4 valeurs scalaires correspondant à [H, B, G, D]. Avant entraînement, toutes les entrées valent 0.000 ; un état dont les actions valides restent nulles est affiché comme Non entraîné.',
     example:
-      'Row index 63 represents P(6,3), storing separate learned values for moving Up (5,3), Down (7,3), Left (6,2), and Right (6,4).',
+      "L'indice de ligne 63 correspond à P(6,3) et mémorise séparément la qualité des déplacements Haut (5,3), Bas (7,3), Gauche (6,2) et Droite (6,4).",
   },
   {
     id: 'bellman',
-    title: '6. Bellman Optimality Update',
+    title: "6. Équation d'optimalité de Bellman",
     formula: "Q(s,a) ← Q(s,a) + α [ R + γ · max_a' Q(s',a') − Q(s,a) ]",
     explanation:
-      'After observing transition (s, a, R, s\'), the temporal-difference error δ = R + γ max Q(s\',a\') − Q(s,a) nudges the previous estimate by learning rate α ∈ (0, 1]. At terminal state G, future value max Q(G,a\') = 0.',
+      "Après la transition (s, a, R, s'), l'erreur de différence temporelle δ = R + γ max Q(s',a') − Q(s,a) ajuste l'ancienne estimation selon le taux d'apprentissage α ∈ (0, 1]. À l'état terminal G, la valeur future max Q(G,a') vaut 0.",
     example:
-      'With α=0.7, γ=0.8, if Q(s,a)=1.2, R=0.5, and max Q(s\',a\')=4.0, target is 3.7 and Q(s,a) becomes 1.2 + 0.7×(3.7−1.2) = 2.95.',
+      "Avec α=0.7, γ=0.8, si Q(s,a)=1.2, R=0.5 et max Q(s',a')=4.0, la cible vaut 3.7 et Q(s,a) devient 1.2 + 0.7×(3.7−1.2) = 2.95.",
   },
   {
     id: 'epsilon-greedy',
-    title: '7. Epsilon-Greedy Selection',
-    formula: 'a = random(A_valid) w.p. ε · argmax Q(s,a) w.p. 1 − ε',
+    title: '7. Sélection Epsilon-Greedy',
+    formula: 'a = aléatoire(A_valides) avec prob. ε · argmax Q(s,a) avec prob. 1 − ε',
     explanation:
-      'At each step, the agent draws u ~ Uniform(0,1). If u < ε, it explores a random valid action; otherwise it exploits the highest-Q valid action, breaking ties toward the goal.',
+      "À chaque pas, l'agent tire u ~ Uniforme(0,1). Si u < ε, il explore une action valide aléatoire ; sinon il exploite la plus grande valeur Q valide en départageant les ex æquo vers la cible.",
     example:
-      'At Episode 1 (ε = 1.00), 100% of moves explore randomly. By Episode 250 (ε ≈ 0.08), 92% follow the learned Q-table.',
+      "À l'épisode 1 (ε = 1.00), 100% des déplacements explorent. À l'épisode 250 (ε ≈ 0.08), 92% suivent la Q-table apprise.",
   },
   {
     id: 'explore-exploit',
-    title: '8. Exploration vs. Exploitation',
-    formula: 'ε_{k+1} = max(ε_min, ε_k · decay) with decay = 0.99, ε_min = 0.05',
+    title: '8. Exploration contre exploitation',
+    formula: 'ε_{k+1} = max(ε_min, ε_k · décroissance) · décroissance = 0.99, ε_min = 0.05',
     explanation:
-      'Pure exploitation gets trapped in early suboptimal paths or zeros, while pure exploration never refines the shortest trajectory. Exponential decay transitions smoothly from broad discovery to policy stabilization.',
+      "Une exploitation pure reste bloquée sur des chemins sous-optimaux précoces ou des valeurs nulles, tandis qu'une exploration pure ne stabilise jamais le trajet le plus court. La décroissance exponentielle assure une transition progressive.",
     example:
-      'Decay only begins once the agent reaches G or accumulates initial successes, preventing premature epsilon collapse on complex mazes.',
+      "La décroissance ne débute qu'une fois la cible atteinte au moins une fois, évitant un effondrement prématuré d'epsilon dans les labyrinthes complexes.",
   },
   {
     id: 'episodes',
-    title: '9. Training Episodes & Convergence',
-    formula: 'Episode terminates at P = G or step == max_steps (200)',
+    title: "9. Épisodes d'entraînement et convergence",
+    formula: "L'épisode s'arrête en P = G ou lorsque pas == max_pas (200)",
     explanation:
-      'Each episode resets the robot to Start, clears collected strawberries, and iterates until reaching Goal (terminal success) or hitting the 200-step safety bound (timeout failure).',
+      'Chaque épisode replace le robot sur S, réinitialise les fraises collectées et itère jusqu’à atteindre G (succès terminal) ou dépasser la borne de sécurité de 200 pas (échec par délai maximal).',
     example:
-      'Training finishes after the configured episode count (default 300) once BFS confirms reachability and a loop-free greedy path has converged.',
+      "L'entraînement s'achève après le nombre d'épisodes configuré (300 par défaut) une fois que le BFS confirme l'accessibilité et que la trajectoire gloutonne converge.",
   },
   {
     id: 'policy',
-    title: '10. Loop-Free Policy Extraction',
-    formula: 'π*(s) = argmax_{a ∈ A_valid} Q(s, a) with cycle-safe backtracking',
+    title: '10. Extraction de politique sans boucle',
+    formula: 'π*(s) = argmax_{a ∈ A_valides} Q(s, a) avec retour arrière anti-cycle',
     explanation:
-      'To turn the Q-table into an executable robot route, extraction follows highest positive Q transitions while tracking visited states and dead ends so transient loops cannot stall the robot.',
+      "Pour convertir la Q-table en itinéraire robotique exécutable, l'extraction suit les plus fortes valeurs Q positives tout en mémorisant les cases visitées et culs-de-sac afin qu'aucune boucle transitoire ne bloque le robot.",
     example:
-      'On the 10×10 default board from P(0,0) to P(9,9), the Manhattan lower bound is |9−0|+|9−0| = 18 moves, which the trained agent achieves.',
+      'Sur la grille par défaut 10×10 de P(0,0) à P(9,9), la borne minimale de Manhattan est |9−0|+|9−0| = 18 pas, valeur atteinte par l’agent entraîné.',
   },
 ];
 
+/**
+ * Affiche le calculateur interactif de Bellman et la grille des 10 fiches théoriques.
+ */
 export function AlgorithmSection() {
   const [calcRow, setCalcRow] = useState(8);
   const [calcCol, setCalcCol] = useState(8);
@@ -101,6 +112,7 @@ export function AlgorithmSection() {
   const [calcOldQ, setCalcOldQ] = useState(0.5);
   const [calcMaxNextQ, setCalcMaxNextQ] = useState(10.0);
 
+  // Calcul temps réel d'une étape de mise à jour Bellman vers G(9,9)
   const calcResult = useMemo(() => {
     const isGoal = calcRow === 9 && calcCol === 9;
     const dist = Math.hypot(calcRow - 9, calcCol - 9);
@@ -114,15 +126,15 @@ export function AlgorithmSection() {
 
   return (
     <div className="space-y-10">
-      {/* Interactive Bellman Step Calculator */}
+      {/* Calculateur interactif d'une étape de Bellman */}
       <div className="bg-white border border-slate-200 rounded-xl p-6">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-5 border-b border-slate-200">
           <div>
             <h3 className="text-base font-semibold text-slate-900">
-              Interactive Bellman &amp; Euclidean Reward Calculator
+              Calculateur interactif de Bellman et récompense euclidienne
             </h3>
             <p className="text-xs text-slate-600 mt-1">
-              Test the exact update equation used by both Python and browser agents on any target cell P(x, y) toward G(9, 9).
+              Testez exactement la formule utilisée par Python et le navigateur sur n&apos;importe quelle cellule suivante P(x, y) vers G(9, 9).
             </p>
           </div>
           <div className="font-mono text-xs bg-slate-50 border border-slate-200 rounded-lg px-3.5 py-2 text-slate-800 whitespace-nowrap">
@@ -133,7 +145,7 @@ export function AlgorithmSection() {
         <div className="mt-5 grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
           <div className="lg:col-span-7 grid grid-cols-2 sm:grid-cols-3 gap-4 text-xs">
             <label className="block">
-              <span className="text-slate-600 font-medium">Next Row x (0–9)</span>
+              <span className="text-slate-600 font-medium">Ligne suivante x (0–9)</span>
               <input
                 type="number"
                 min={0}
@@ -144,7 +156,7 @@ export function AlgorithmSection() {
               />
             </label>
             <label className="block">
-              <span className="text-slate-600 font-medium">Next Col y (0–9)</span>
+              <span className="text-slate-600 font-medium">Colonne suivante y (0–9)</span>
               <input
                 type="number"
                 min={0}
@@ -179,7 +191,7 @@ export function AlgorithmSection() {
               />
             </label>
             <label className="block">
-              <span className="text-slate-600 font-medium">Old Q(s,a)</span>
+              <span className="text-slate-600 font-medium">Ancien Q(s,a)</span>
               <input
                 type="number"
                 step={0.1}
@@ -203,7 +215,7 @@ export function AlgorithmSection() {
 
           <div className="lg:col-span-5 bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-2 text-xs font-mono tabular-nums">
             <div className="flex items-center justify-between">
-              <span className="text-slate-600">State Index</span>
+              <span className="text-slate-600">Indice d&apos;état</span>
               <span className="text-slate-900 font-semibold">
                 #{calcRow * 10 + calcCol} · P({calcRow},{calcCol})
               </span>
@@ -213,28 +225,28 @@ export function AlgorithmSection() {
               <span className="text-slate-900">{calcResult.dist.toFixed(4)}</span>
             </div>
             <div className="flex items-center justify-between">
-              <span className="text-slate-600">Immediate Reward R</span>
+              <span className="text-slate-600">Récompense immédiate R</span>
               <span className="text-slate-900 font-semibold">
                 {calcResult.reward.toFixed(4)} {calcResult.isGoal ? '(Terminal)' : ''}
               </span>
             </div>
             <div className="flex items-center justify-between">
-              <span className="text-slate-600">TD Target [R + γ·max]</span>
+              <span className="text-slate-600">Cible TD [R + γ·max]</span>
               <span className="text-slate-900">{calcResult.target.toFixed(4)}</span>
             </div>
             <div className="flex items-center justify-between">
-              <span className="text-slate-600">TD Error δ</span>
+              <span className="text-slate-600">Erreur TD δ</span>
               <span className="text-slate-900">{calcResult.tdError.toFixed(4)}</span>
             </div>
             <div className="pt-2 border-t border-slate-200 flex items-center justify-between text-sm">
-              <span className="font-sans font-semibold text-slate-900">Updated Q(s,a)</span>
+              <span className="font-sans font-semibold text-slate-900">Q(s,a) mis à jour</span>
               <span className="font-bold text-blue-700">{calcResult.newQ.toFixed(4)}</span>
             </div>
           </div>
         </div>
       </div>
 
-      {/* 10 Core Concepts Grid */}
+      {/* Grille des 10 concepts théoriques */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         {EDUCATIONAL_TOPICS.map((topic) => (
           <article
@@ -251,7 +263,7 @@ export function AlgorithmSection() {
               </p>
             </div>
             <p className="mt-4 pt-3 border-t border-slate-100 text-xs leading-relaxed text-slate-500">
-              <span className="font-semibold text-slate-700">10×10 Example: </span>
+              <span className="font-semibold text-slate-700">Exemple 10×10 : </span>
               {topic.example}
             </p>
           </article>

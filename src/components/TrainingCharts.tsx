@@ -1,12 +1,25 @@
+/**
+ * @file TrainingCharts.tsx
+ * @description Tableau de 5 courbes SVG en temps réel retraçant les métriques
+ * authentiques d'entraînement du Q-Learning épisode par épisode :
+ * 1. Récompense par épisode
+ * 2. Récompense moyenne cumulée
+ * 3. Taux de réussite (%)
+ * 4. Décroissance du taux d'exploration (ε)
+ * 5. Performance d'entraînement (nombre de pas et convergence |ΔQ|)
+ */
+
 import { useMemo } from 'react';
 import { EpisodeMetrics } from '../qLearningEngine';
 
+/** Propriétés du conteneur des courbes d'entraînement. */
 interface TrainingChartsProps {
   history: EpisodeMetrics[];
   onStartTraining: () => void;
   canStart: boolean;
 }
 
+/** Propriétés d'un graphique linéaire SVG générique à une ou deux séries. */
 interface LineSeriesChartProps {
   title: string;
   subtitle: string;
@@ -22,6 +35,9 @@ interface LineSeriesChartProps {
   formatY?: (val: number) => string;
 }
 
+/**
+ * Trace une courbe SVG normalisée avec axes, repères numériques et légende optionnelle.
+ */
 function LineSeriesChart({
   title,
   subtitle,
@@ -109,7 +125,7 @@ function LineSeriesChart({
       {data.length === 0 ? (
         <div className="mt-4 h-[156px] rounded-lg border border-dashed border-slate-200 bg-slate-50 flex items-center justify-center px-4 text-center">
           <p className="text-xs text-slate-500">
-            No episode data yet. Run training to plot real values.
+            Aucune donnée d&apos;épisode pour l&apos;instant. Lancez l&apos;entraînement pour tracer les valeurs réelles.
           </p>
         </div>
       ) : (
@@ -120,7 +136,7 @@ function LineSeriesChart({
             role="img"
             aria-label={title}
           >
-            {/* Horizontal grid lines */}
+            {/* Lignes horizontales de repère */}
             {[0, 0.5, 1].map((t) => {
               const gy = padT + t * plotH;
               return (
@@ -137,7 +153,7 @@ function LineSeriesChart({
               );
             })}
 
-            {/* Y-axis labels */}
+            {/* Étiquettes de l'axe Y */}
             <text
               x={padL - 6}
               y={padT + 4}
@@ -163,14 +179,14 @@ function LineSeriesChart({
               {formatY(yMin)}
             </text>
 
-            {/* X-axis labels */}
+            {/* Étiquettes de l'axe X */}
             <text
               x={padL}
               y={height - 6}
               textAnchor="start"
               className="fill-slate-400 text-[10px] font-mono tabular-nums"
             >
-              Ep 1
+              Ép. 1
             </text>
             <text
               x={width - padR}
@@ -178,7 +194,7 @@ function LineSeriesChart({
               textAnchor="end"
               className="fill-slate-400 text-[10px] font-mono tabular-nums"
             >
-              Ep {xMax}
+              Ép. {xMax}
             </text>
 
             {secondaryPathD && (
@@ -231,6 +247,9 @@ function LineSeriesChart({
   );
 }
 
+/**
+ * Affiche les 5 graphiques de suivi de l'entraînement à partir de `history`.
+ */
 export function TrainingCharts({
   history,
   onStartTraining,
@@ -269,10 +288,10 @@ export function TrainingCharts({
         <div className="bg-slate-50 border border-slate-200 rounded-xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
             <p className="text-sm font-semibold text-slate-900">
-              Live Training Telemetry Ready
+              Télémétrie d&apos;entraînement prête
             </p>
             <p className="text-xs text-slate-600 mt-1">
-              All 5 charts plot real episode measurements directly from the agent. Start training to record Episode 1 onward.
+              Les 5 graphiques tracent les mesures réelles directement issues de l&apos;agent. Démarrez l&apos;entraînement pour enregistrer l&apos;épisode 1 et les suivants.
             </p>
           </div>
           <button
@@ -281,15 +300,15 @@ export function TrainingCharts({
             onClick={onStartTraining}
             className="px-4 py-2 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 disabled:opacity-50 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer min-h-[40px]"
           >
-            Start Training Now
+            Démarrer l&apos;entraînement
           </button>
         </div>
       )}
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
         <LineSeriesChart
-          title="1. Episode Reward Curve"
-          subtitle="Total reward earned per training episode"
+          title="1. Récompense par épisode"
+          subtitle="Récompense totale obtenue à chaque épisode"
           latestLabel={latest ? `${latest.reward.toFixed(2)}` : '--'}
           data={rewardSeries}
           color="#1d4ed8"
@@ -297,8 +316,8 @@ export function TrainingCharts({
         />
 
         <LineSeriesChart
-          title="2. Average Reward Curve"
-          subtitle="Cumulative mean reward across episodes"
+          title="2. Récompense moyenne"
+          subtitle="Moyenne cumulée des récompenses sur les épisodes"
           latestLabel={latest ? `${latest.avgReward.toFixed(2)}` : '--'}
           data={avgRewardSeries}
           color="#0284c7"
@@ -306,8 +325,8 @@ export function TrainingCharts({
         />
 
         <LineSeriesChart
-          title="3. Success Rate Curve"
-          subtitle="Percentage of episodes reaching goal G"
+          title="3. Taux de réussite (%)"
+          subtitle="Pourcentage d'épisodes atteignant la cible G"
           latestLabel={latest ? `${latest.successRate.toFixed(1)}%` : '--'}
           data={successRateSeries}
           color="#059669"
@@ -317,8 +336,8 @@ export function TrainingCharts({
         />
 
         <LineSeriesChart
-          title="4. Epsilon Decay Curve"
-          subtitle="Exploration probability (ε) schedule"
+          title="4. Décroissance d'epsilon (ε)"
+          subtitle="Évolution de la probabilité d'exploration"
           latestLabel={latest ? `ε = ${latest.epsilon.toFixed(3)}` : '--'}
           data={epsilonSeries}
           color="#d97706"
@@ -329,18 +348,18 @@ export function TrainingCharts({
 
         <div className="md:col-span-2">
           <LineSeriesChart
-            title="5. Training Performance (Steps & Bellman Convergence)"
-            subtitle="Movements per episode (solid) vs. scaled max |ΔQ| × 10 (dashed)"
+            title="5. Performance d'entraînement (Pas et convergence Bellman)"
+            subtitle="Nombre de déplacements par épisode (continu) vs max |ΔQ| × 10 (pointillés)"
             latestLabel={
               latest
-                ? `${latest.steps} steps · ΔQ ${latest.maxQDelta.toFixed(3)}`
+                ? `${latest.steps} pas · ΔQ ${latest.maxQDelta.toFixed(3)}`
                 : '--'
             }
             data={stepsSeries}
             secondaryData={deltaQSeries}
             color="#0f172a"
             secondaryColor="#6366f1"
-            primaryLegend="Steps per episode"
+            primaryLegend="Pas par épisode"
             secondaryLegend="Max |ΔQ| × 10"
             yMinFixed={0}
             formatY={(v) => v.toFixed(0)}

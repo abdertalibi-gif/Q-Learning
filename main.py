@@ -1,7 +1,12 @@
 """
 Module main.py
-Point d'entrée du mini-projet universitaire :
-    GridPath — Path Planning autonome sur une grille 10x10 avec Q-Learning.
+Point d'entrée principal du projet universitaire :
+    GridPath — Planification autonome de trajectoire sur grille 10x10 par Q-Learning.
+
+Responsabilité :
+    Configurer les hyperparamètres par défaut, instancier l'environnement
+    `GridEnvironment`, créer l'agent `QLearningAgent` et lancer l'interface
+    graphique Pygame `QLearningVisualizer`.
 """
 
 import sys
@@ -9,19 +14,22 @@ import sys
 from environment import GridEnvironment
 from q_learning import QLearningAgent
 
-# Hyperparamètres configurables par défaut
-ALPHA = 0.7
-GAMMA = 0.8
-EPSILON = 1.0
-EPSILON_MIN = 0.05
-EPSILON_DECAY = 0.99
-NUM_EPISODES = 300
-MAX_STEPS_PER_EPISODE = 200
-SEED = 42
+# Hyperparamètres configurables par défaut (reproductibilité assurée par SEED)
+ALPHA = 0.7                  # Taux d'apprentissage Bellman
+GAMMA = 0.8                  # Facteur d'actualisation des récompenses futures
+EPSILON = 1.0                # Taux initial d'exploration (100 % aléatoire au début)
+EPSILON_MIN = 0.05           # Planche minimale d'exploration (5 %)
+EPSILON_DECAY = 0.99         # Décroissance multiplicative après stabilisation
+NUM_EPISODES = 300           # Nombre total d'épisodes d'entraînement
+MAX_STEPS_PER_EPISODE = 200  # Limite anti-boucle infinie par épisode
+SEED = 42                    # Graine fixe pour la reproductibilité des résultats
 
 
 def main() -> None:
-    """Initialise l'environnement, l'agent Q-learning et l'interface Pygame."""
+    """
+    Initialise l'environnement, l'agent Q-Learning et l'interface Pygame.
+    Gère proprement les erreurs de dépendance ou de configuration au démarrage.
+    """
     try:
         from visualization import QLearningVisualizer
     except ImportError:
@@ -52,7 +60,7 @@ def main() -> None:
     try:
         visualizer = QLearningVisualizer(env=env, agent=agent)
     except RuntimeError as exc:
-        print(exc)
+        print(f"Erreur d'initialisation graphique : {exc}")
         sys.exit(1)
 
     visualizer.run()

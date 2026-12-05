@@ -26,6 +26,7 @@ interface PathComparisonSectionProps {
   activeJourney: RobotJourney | null;
 }
 
+/** Affiche une mini-grille 10x10 avec le tracé d'une trajectoire évaluée. */
 function MiniPathGrid({
   evalData,
   startPos,
@@ -49,23 +50,23 @@ function MiniPathGrid({
           <h3 className="text-sm font-semibold text-slate-900">{evalData.label}</h3>
           <p className="text-xs font-mono tabular-nums text-slate-500 mt-0.5">
             {evalData.path.length > 0
-              ? `${evalData.movements} moves · Reward ${evalData.totalReward.toFixed(2)}`
-              : 'Not yet available'}
+              ? `${evalData.movements} pas · Récompense ${evalData.totalReward.toFixed(2)}`
+              : 'Non encore disponible'}
           </p>
         </div>
         {evalData.isVerifiedOptimal ? (
           <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 whitespace-nowrap">
             <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
-            Verified Optimal
+            Optimal vérifié
           </span>
         ) : evalData.isValid && evalData.reachesGoal ? (
           <span className="text-[11px] font-medium text-blue-700 whitespace-nowrap">
-            Valid Path
+            Trajet valide
           </span>
         ) : (
           <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500 whitespace-nowrap">
             <AlertCircle className="w-3.5 h-3.5" aria-hidden="true" />
-            Incomplete
+            Incomplet
           </span>
         )}
       </div>
@@ -113,6 +114,10 @@ function MiniPathGrid({
   );
 }
 
+/**
+ * Section 06 : Comparaison des trajectoires (référence professeur / BFS, Q-Learning et parcours courant).
+ * L'étiquette « Optimal vérifié » n'est attribuée qu'après comparaison indépendante avec le solveur BFS.
+ */
 export function PathComparisonSection({
   startPos,
   goalPos,
@@ -136,7 +141,6 @@ export function PathComparisonSection({
     const bfs = computeShortestValidPath(env);
     const shortestLen = bfs.isValid ? bfs.path.length - 1 : -1;
 
-    // Use Professor's exact reference trace when on default environment, otherwise BFS verified reference
     const isDefaultBoard =
       startPos[0] === START_POS[0] &&
       startPos[1] === START_POS[1] &&
@@ -149,14 +153,14 @@ export function PathComparisonSection({
     const refEval = evaluatePath(
       env,
       refPath,
-      isDefaultBoard ? "Professor's Reference Path" : 'BFS Reference Shortest Path',
+      isDefaultBoard ? 'Trajectoire de référence (Professeur)' : 'Plus court chemin BFS (Référence)',
       shortestLen,
     );
 
     const learnedEval = evaluatePath(
       env,
       learnedPath,
-      'Q-Learning Learned Path',
+      'Trajectoire apprise (Q-Learning)',
       shortestLen,
     );
 
@@ -164,7 +168,9 @@ export function PathComparisonSection({
     const journeyEval = evaluatePath(
       env,
       journeyPath,
-      activeJourney ? `Current Journey (${activeJourney.source === 'training_episode' ? 'Training Ep' : 'Replay'})` : 'Current Robot Journey',
+      activeJourney
+        ? `Parcours actuel (${activeJourney.source === 'training_episode' ? 'Épisode' : 'Relecture'})`
+        : 'Parcours actuel du robot',
       shortestLen,
     );
 
@@ -192,18 +198,18 @@ export function PathComparisonSection({
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-5 border-b border-slate-200">
         <div>
           <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 [text-wrap:balance]">
-            06. Path Comparison &amp; Independent Optimality Check
+            06. Comparaison des trajectoires et optimalité
           </h2>
           <p className="mt-2 text-base text-slate-600 max-w-2xl">
-            Side-by-side comparison of the Professor reference trajectory, extracted Q-Learning policy path, and current robot journey. Optimality is only marked when verified against an independent BFS shortest-path solver.
+            Comparaison visuelle et chiffrée entre la trajectoire de référence, la politique extraite par Q-Learning et le parcours courant. L&apos;optimalité est contrôlée de manière indépendante par un solveur BFS.
           </p>
         </div>
         <span className="font-mono text-xs tabular-nums text-slate-600">
-          Independent BFS Shortest Bound: {shortestBfsLength >= 0 ? `${shortestBfsLength} moves` : 'Unreachable'}
+          Borne minimale BFS : {shortestBfsLength >= 0 ? `${shortestBfsLength} mouvements` : 'Inaccessible'}
         </span>
       </div>
 
-      {/* Visual Mini-Maps */}
+      {/* Mini-cartes comparatives */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
         {evaluations.map(({ data, color }) => (
           <MiniPathGrid
@@ -217,19 +223,19 @@ export function PathComparisonSection({
         ))}
       </div>
 
-      {/* Quantitative Comparison Table */}
+      {/* Tableau comparatif détaillé */}
       <div className="bg-white border border-slate-200 rounded-xl overflow-x-auto">
         <table className="w-full text-left text-xs border-collapse">
           <thead className="bg-slate-50 border-b border-slate-200 text-slate-700 font-semibold">
             <tr>
-              <th className="py-3 px-4">Trajectory</th>
-              <th className="py-3 px-4 font-mono text-right">Path Length (Nodes)</th>
-              <th className="py-3 px-4 font-mono text-right">Movements</th>
-              <th className="py-3 px-4 font-mono text-right">Repeated Cells</th>
-              <th className="py-3 px-4 font-mono text-right">Reward Total</th>
-              <th className="py-3 px-4">Valid</th>
-              <th className="py-3 px-4">Reaches Goal</th>
-              <th className="py-3 px-4">Optimality Verification</th>
+              <th className="py-3 px-4">Trajectoire</th>
+              <th className="py-3 px-4 font-mono text-right">Cellules</th>
+              <th className="py-3 px-4 font-mono text-right">Mouvements</th>
+              <th className="py-3 px-4 font-mono text-right">Répétitions</th>
+              <th className="py-3 px-4 font-mono text-right">Récompense totale</th>
+              <th className="py-3 px-4">Valide</th>
+              <th className="py-3 px-4">Objectif atteint</th>
+              <th className="py-3 px-4">Vérification d&apos;optimalité</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100 font-mono tabular-nums">
@@ -248,29 +254,29 @@ export function PathComparisonSection({
                 </td>
                 <td className="py-3 px-4 font-sans">
                   {data.isValid ? (
-                    <span className="text-emerald-700 font-medium">Valid</span>
+                    <span className="text-emerald-700 font-medium">Oui</span>
                   ) : (
-                    <span className="text-slate-400">No</span>
+                    <span className="text-slate-400">Non</span>
                   )}
                 </td>
                 <td className="py-3 px-4 font-sans">
                   {data.reachesGoal ? (
-                    <span className="text-emerald-700 font-medium">Yes</span>
+                    <span className="text-emerald-700 font-medium">Oui</span>
                   ) : (
-                    <span className="text-slate-400">No</span>
+                    <span className="text-slate-400">Non</span>
                   )}
                 </td>
                 <td className="py-3 px-4 font-sans">
                   {data.isVerifiedOptimal ? (
                     <span className="font-semibold text-emerald-700">
-                      Verified Optimal ({shortestBfsLength} moves)
+                      Optimal vérifié ({shortestBfsLength} pas)
                     </span>
                   ) : data.isValid && data.reachesGoal ? (
                     <span className="text-amber-700 font-medium">
-                      Suboptimal (+{data.movements - shortestBfsLength} moves vs BFS)
+                      Sous-optimal (+{data.movements - shortestBfsLength} pas vs BFS)
                     </span>
                   ) : (
-                    <span className="text-slate-400">Not Verified</span>
+                    <span className="text-slate-400">Non vérifié</span>
                   )}
                 </td>
               </tr>

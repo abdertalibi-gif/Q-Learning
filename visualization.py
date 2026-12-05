@@ -1,8 +1,13 @@
 """
 Module visualization.py
-Interface graphique Pygame professionnelle pour GridPath (Q-Learning 10x10).
-Affiche la grille interactive, les valeurs Q, les flèches de politique,
-les fraises bonus optionnelles, les contrôles de vitesse et les métriques réelles.
+Interface graphique Pygame complète en français pour GridPath (Q-Learning 10x10).
+
+Responsabilités :
+    - Dessiner la grille interactive 10x10 (départ S, objectif G, obstacles, fraises).
+    - Superposer les valeurs Q et les flèches de politique optimales apprises.
+    - Piloter l'entraînement non bloquant, la pause, la réinitialisation et
+      l'animation du robot pas à pas ou en continu.
+    - Permettre l'édition directe des obstacles (clic gauche) et fraises (clic droit).
 """
 
 from typing import Dict, List, Optional, Set, Tuple
@@ -36,6 +41,14 @@ STATUS_COLORS: Dict[str, Tuple[int, int, int]] = {
     "Finished": (34, 197, 94),
 }
 
+# Libellés français affichés à l'écran tout en gardant les codes internes stables
+STATUS_LABELS_FR: Dict[str, str] = {
+    "Ready": "Prêt",
+    "Training": "Entraînement",
+    "Paused": "En pause",
+    "Finished": "Terminé",
+}
+
 COLOR_CELL_FREE = (24, 29, 43)
 COLOR_CELL_VISITED = (32, 42, 66)
 COLOR_OBSTACLE = (51, 65, 85)
@@ -59,7 +72,12 @@ BTN_COLORS: Dict[str, Tuple[int, int, int]] = {
 
 
 class Button:
-    """Bouton cliquable pour l'interface Pygame."""
+    """
+    Bouton rectangulaire interactif pour l'interface Pygame.
+
+    Rôle :
+        Gérer le rendu visuel (survol, état désactivé) et la détection de clic.
+    """
 
     def __init__(
         self,
@@ -83,6 +101,7 @@ class Button:
         font: pygame.font.Font,
         mouse_pos: Tuple[int, int],
     ) -> None:
+        """Dessine le bouton sur `surface` avec effet de survol."""
         is_hovered = self.rect.collidepoint(mouse_pos) and not self.disabled
 
         if self.disabled:
@@ -111,11 +130,19 @@ class Button:
         surface.blit(text_surf, text_rect)
 
     def is_clicked(self, pos: Tuple[int, int]) -> bool:
+        """Retourne True si le point `pos` se trouve dans le bouton actif."""
         return self.rect.collidepoint(pos) and not self.disabled
 
 
 class QLearningVisualizer:
-    """Gère l'affichage Pygame, les boutons, l'éditeur de grille et la boucle principale."""
+    """
+    Gère l'affichage Pygame, les boutons d'action, l'éditeur de grille et la boucle
+    principale de simulation.
+
+    Interactions principales :
+        Pilote `QLearningAgent` image par image sans bloquer la fenêtre et lit
+        l'état courant de `GridEnvironment` pour l'affichage temps réel.
+    """
 
     def __init__(
         self,
@@ -124,6 +151,12 @@ class QLearningVisualizer:
         episodes_per_frame: int = 3,
         robot_step_delay_ms: int = 150,
     ) -> None:
+        """
+        Initialise la fenêtre Pygame, les polices et l'ensemble des contrôles.
+
+        Exceptions :
+            RuntimeError : Si l'initialisation vidéo Pygame échoue.
+        """
         self.env = env
         self.agent = agent
         self.episodes_per_frame = episodes_per_frame
@@ -131,7 +164,7 @@ class QLearningVisualizer:
 
         try:
             pygame.init()
-            pygame.display.set_caption("GridPath — Q-Learning Laboratory (10×10)")
+            pygame.display.set_caption("GridPath — Laboratoire Q-Learning (10×10)")
             self.screen = pygame.display.set_mode((WINDOW_WIDTH, WINDOW_HEIGHT))
             self.clock = pygame.time.Clock()
         except pygame.error as exc:
@@ -154,7 +187,7 @@ class QLearningVisualizer:
         self.path_length: Optional[int] = None
         self.moves_count = 0
         self.visited_playback: Set[Position] = {self.env.start}
-        self.message = "Cliquez sur 'Start Training' ou sur la grille pour éditer les obstacles."
+        self.message = "Cliquez sur « Démarrer l'entraînement » ou éditez la grille."
         self.message_is_error = False
 
         if not self.env.is_goal_reachable():
@@ -165,7 +198,7 @@ class QLearningVisualizer:
         self.animation_index = 0
         self.last_animation_tick = 0
 
-        # Panneau droit structuré sans débordement
+        # Panneau latéral droit structuré sans débordement
         self.panel_x = 640
         self.panel_y = 20
         self.panel_w = 460
@@ -178,77 +211,77 @@ class QLearningVisualizer:
         col2_x = self.panel_x + 18 + btn_w + gap
         ctrl_y = 355
 
-        # Les 5 boutons principaux exigés par le cahier des charges
+        # Les 5 boutons principaux exigés par le cahier des charges (libellés français)
         self.buttons: List[Button] = [
             Button(
                 pygame.Rect(col1_x, ctrl_y, btn_w * 2 + gap, btn_h),
-                "Start Training",
+                "Démarrer l'entraînement",
                 BTN_COLORS["start"],
                 "start",
             ),
             Button(
                 pygame.Rect(col1_x, ctrl_y + (btn_h + 8), btn_w, btn_h),
-                "Pause Training",
+                "Mettre en pause",
                 BTN_COLORS["pause"],
                 "pause",
             ),
             Button(
                 pygame.Rect(col2_x, ctrl_y + (btn_h + 8), btn_w, btn_h),
-                "Reset",
+                "Réinitialiser",
                 BTN_COLORS["reset"],
                 "reset",
                 text_light=True,
             ),
             Button(
                 pygame.Rect(col1_x, ctrl_y + 2 * (btn_h + 8), btn_w, btn_h),
-                "Show Learned Path",
+                "Trajectoire apprise",
                 BTN_COLORS["show_path"],
                 "show_path",
                 text_light=True,
             ),
             Button(
                 pygame.Rect(col2_x, ctrl_y + 2 * (btn_h + 8), btn_w, btn_h),
-                "Run Robot",
+                "Lancer le robot",
                 BTN_COLORS["run_robot"],
                 "run_robot",
             ),
         ]
 
-        # Contrôles secondaires (Overlay Q, Fraises, Pas-à-pas, Vitesse, Défaut)
+        # Contrôles secondaires (Valeurs Q, Fraises, Pas-à-pas, Vitesse, Défaut)
         sec_y = ctrl_y + 3 * (btn_h + 8) + 8
         sec_w = 134
         self.secondary_buttons: List[Button] = [
             Button(
                 pygame.Rect(col1_x, sec_y, btn_w, 30),
-                "Q-Values & Policy (V)",
+                "Valeurs Q & Politique (V)",
                 BTN_COLORS["secondary"],
                 "toggle_q",
                 text_light=True,
             ),
             Button(
                 pygame.Rect(col2_x, sec_y, btn_w, 30),
-                "Strawberries (F)",
+                "Fraises bonus (F)",
                 BTN_COLORS["strawberry"] if self.env.strawberries_enabled else BTN_COLORS["secondary"],
                 "toggle_strawberries",
                 text_light=True,
             ),
             Button(
                 pygame.Rect(col1_x, sec_y + 38, sec_w, 28),
-                "Step Robot (S)",
+                "Pas suivant (S)",
                 BTN_COLORS["secondary"],
                 "step_robot",
                 text_light=True,
             ),
             Button(
                 pygame.Rect(col1_x + sec_w + 10, sec_y + 38, sec_w, 28),
-                "Speed - / +",
+                "Vitesse - / +",
                 BTN_COLORS["secondary"],
                 "cycle_speed",
                 text_light=True,
             ),
             Button(
                 pygame.Rect(col1_x + 2 * (sec_w + 10), sec_y + 38, sec_w, 28),
-                "Default Grid",
+                "Grille par défaut",
                 BTN_COLORS["secondary"],
                 "default_env",
                 text_light=True,
@@ -256,14 +289,14 @@ class QLearningVisualizer:
         ]
 
     def cell_to_rect(self, pos: Position) -> pygame.Rect:
-        """Convertit P(x, y) en rectangle Pygame (x=ligne, y=colonne)."""
+        """Convertit P(x, y) en rectangle Pygame (x = ligne, y = colonne)."""
         x, y = pos
         px = GRID_ORIGIN_X + y * CELL_SIZE
         py = GRID_ORIGIN_Y + x * CELL_SIZE
         return pygame.Rect(px, py, CELL_SIZE, CELL_SIZE)
 
     def rect_to_cell(self, pixel_pos: Tuple[int, int]) -> Optional[Position]:
-        """Convertit un clic souris (px, py) en cellule P(x, y) si dans la grille."""
+        """Convertit un clic souris (px, py) en coordonnées P(x, y) si dans la grille."""
         px, py = pixel_pos
         grid_total = self.env.size * CELL_SIZE
         if (
@@ -306,14 +339,14 @@ class QLearningVisualizer:
             self.moves_count = 0
             self.visited_playback = {self.env.start}
             if not self.env.is_goal_reachable():
-                self.message = f"Obstacle modifié en P{pos} — Attention : objectif inaccessible !"
+                self.message = f"Obstacle modifié en P{pos} — Objectif inaccessible !"
                 self.message_is_error = True
             else:
                 self.message = f"Obstacle modifié en P{pos}. Q-table réinitialisée."
                 self.message_is_error = False
 
     def handle_button(self, action_id: str) -> None:
-        """Traite le clic ou le raccourci clavier sur les boutons."""
+        """Traite le clic ou raccourci clavier associé à `action_id`."""
         if action_id == "start":
             if not self.env.is_goal_reachable():
                 self.message = "Destination inaccessible : entraînement impossible."
@@ -321,12 +354,12 @@ class QLearningVisualizer:
                 return
             if self.agent.training_finished:
                 self.status = "Finished"
-                self.message = "Entraînement terminé. Cliquez sur 'Reset' pour relancer."
+                self.message = "Entraînement terminé. Cliquez sur « Réinitialiser »."
                 self.message_is_error = False
             else:
                 self.animating_robot = False
                 self.status = "Training"
-                self.message = "Apprentissage Q-learning en cours..."
+                self.message = "Apprentissage Q-Learning en cours..."
                 self.message_is_error = False
 
         elif action_id == "pause":
@@ -390,7 +423,7 @@ class QLearningVisualizer:
                 self.animation_index = 0
                 self.animating_robot = True
                 self.last_animation_tick = pygame.time.get_ticks()
-                self.message = "Déplacement du robot sur le chemin appris..."
+                self.message = "Déplacement du robot sur la trajectoire apprise..."
                 self.message_is_error = False
             else:
                 self.animating_robot = False
@@ -468,7 +501,7 @@ class QLearningVisualizer:
                 self.episodes_per_frame = speeds[(idx + 1) % len(speeds)]
             except ValueError:
                 self.episodes_per_frame = 3
-            self.message = f"Vitesse d'entraînement : {self.episodes_per_frame} ép./frame."
+            self.message = f"Vitesse d'entraînement : {self.episodes_per_frame} ép./image."
             self.message_is_error = False
 
         elif action_id == "default_env":
@@ -488,7 +521,7 @@ class QLearningVisualizer:
             self.message_is_error = False
 
     def handle_keydown(self, key: int) -> bool:
-        """Gère les raccourcis clavier. Retourne False pour quitter."""
+        """Gère les raccourcis clavier. Retourne False pour fermer l'application."""
         if key in (pygame.K_ESCAPE, pygame.K_q):
             return False
         if key == pygame.K_SPACE:
@@ -511,7 +544,7 @@ class QLearningVisualizer:
         return True
 
     def update(self) -> None:
-        """Met à jour l'entraînement ou l'animation du robot à chaque frame."""
+        """Exécute la progression de l'entraînement ou de l'animation à chaque frame."""
         if self.status == "Training":
             for _ in range(self.episodes_per_frame):
                 if self.agent.training_finished:
@@ -559,6 +592,7 @@ class QLearningVisualizer:
                     self.message_is_error = False
 
     def _draw_policy_arrow(self, rect: pygame.Rect, action: str, color: Tuple[int, int, int]) -> None:
+        """Dessine la flèche directionnelle correspondant à la meilleure action apprise."""
         cx, cy = rect.center
         cy -= 6
         pts: List[Tuple[int, int]]
@@ -573,7 +607,7 @@ class QLearningVisualizer:
         pygame.draw.polygon(self.screen, color, pts)
 
     def draw_grid(self) -> None:
-        """Dessine la grille 10x10 avec cellules, overlay Q, fraises, chemin et robot."""
+        """Dessine la grille 10x10 avec cellules, superposition Q, fraises, chemin et robot."""
         grid_total = self.env.size * CELL_SIZE
         board_rect = pygame.Rect(
             GRID_ORIGIN_X - 8,
@@ -654,14 +688,14 @@ class QLearningVisualizer:
                     pygame.draw.circle(self.screen, COLOR_STRAWBERRY, (sx, sy), 6)
                     pygame.draw.circle(self.screen, (34, 197, 94), (sx, sy - 6), 2)
 
-        # Tracé continu du chemin appris
+        # Tracé continu de la trajectoire apprise
         if self.show_path and len(self.learned_path) >= 2:
             points = [self.cell_center(p) for p in self.learned_path]
             pygame.draw.lines(self.screen, COLOR_PATH, False, points, width=3)
             for p in self.learned_path[1:-1]:
                 pygame.draw.circle(self.screen, COLOR_PATH, self.cell_center(p), 3)
 
-        # Marqueur du robot
+        # Marqueur visuel du robot
         rx, ry = self.cell_center(self.env.robot_pos)
         pygame.draw.circle(self.screen, COLOR_ROBOT_RING, (rx, ry), 16)
         pygame.draw.circle(self.screen, COLOR_ROBOT, (rx, ry), 12)
@@ -685,38 +719,39 @@ class QLearningVisualizer:
             lx += surf.get_width() + 30
 
         hint_surf = self.font_small.render(
-            "Clic gauche: obstacle · Clic droit: fraise · Espace: Start/Pause · V: Q-Values · F: Fraises",
+            "Clic gauche : obstacle · Clic droit : fraise · Espace : Démarrer/Pause · V : Q · F : Fraises",
             True,
             COLOR_MUTED,
         )
         self.screen.blit(hint_surf, (GRID_ORIGIN_X, legend_y + 26))
 
     def draw_dashboard(self, mouse_pos: Tuple[int, int]) -> None:
-        """Dessine le panneau latéral avec métriques réelles, message et boutons."""
+        """Dessine le panneau latéral avec métriques réelles, messages et contrôles."""
         panel_rect = pygame.Rect(self.panel_x, self.panel_y, self.panel_w, self.panel_h)
         pygame.draw.rect(self.screen, COLOR_PANEL, panel_rect, border_radius=12)
         pygame.draw.rect(self.screen, COLOR_BORDER_LIGHT, panel_rect, width=1, border_radius=12)
 
-        # En-tête panneau
-        title_surf = self.font_title.render("GridPath RL Laboratory", True, COLOR_ACCENT)
+        # En-tête du panneau
+        title_surf = self.font_title.render("Laboratoire GridPath RL", True, COLOR_ACCENT)
         self.screen.blit(title_surf, (self.panel_x + 18, self.panel_y + 14))
         status_color = STATUS_COLORS.get(self.status, COLOR_TEXT)
-        status_surf = self.font_bold.render(f"Status: {self.status}", True, status_color)
+        status_label = STATUS_LABELS_FR.get(self.status, self.status)
+        status_surf = self.font_bold.render(f"Statut : {status_label}", True, status_color)
         self.screen.blit(status_surf, (self.panel_x + self.panel_w - status_surf.get_width() - 18, self.panel_y + 20))
 
-        # Grille de cartes métriques 2 colonnes x 4 lignes (dans les bornes du panneau)
+        # Grille de cartes métriques 2 colonnes x 4 lignes
         card_w = 206
         card_h = 48
         gap = 10
         stats_top = self.panel_y + 54
         stats = [
-            ("Episodes", f"{self.agent.current_episode} / {self.agent.num_episodes}"),
+            ("Épisodes", f"{self.agent.current_episode} / {self.agent.num_episodes}"),
             ("Epsilon / Alpha", f"{self.agent.epsilon:.2f} / {self.agent.alpha:.2f}"),
-            ("Success Rate", f"{self.agent.success_rate:.1f}% ({self.agent.successful_episodes})"),
-            ("Avg Reward", f"{self.agent.average_reward:.2f}" if self.agent.current_episode else "--"),
-            ("Last Reward", f"{self.agent.last_episode_reward:.2f}" if self.agent.current_episode else "--"),
-            ("Path Length", f"{self.path_length} moves" if self.path_length is not None else "--"),
-            ("Robot / Moves", f"P{self.env.robot_pos} · {self.moves_count}"),
+            ("Taux de réussite", f"{self.agent.success_rate:.1f}% ({self.agent.successful_episodes})"),
+            ("Récompense moy.", f"{self.agent.average_reward:.2f}" if self.agent.current_episode else "--"),
+            ("Dernière récomp.", f"{self.agent.last_episode_reward:.2f}" if self.agent.current_episode else "--"),
+            ("Longueur trajet", f"{self.path_length} pas" if self.path_length is not None else "--"),
+            ("Robot / Pas", f"P{self.env.robot_pos} · {self.moves_count}"),
             (
                 "Obstacles / Bonus",
                 f"{len(self.env.obstacles)} obs · {len(self.env.collected_strawberries)}/{len(self.env.strawberries) if self.env.strawberries_enabled else 0}",
@@ -749,7 +784,7 @@ class QLearningVisualizer:
         for btn in self.secondary_buttons:
             btn.draw(self.screen, self.font_small, mouse_pos)
 
-        # Résumé paramètres actifs en bas du panneau
+        # Résumé des paramètres actifs en pied de panneau
         foot_y = self.panel_y + self.panel_h - 68
         pygame.draw.line(
             self.screen,
@@ -760,24 +795,24 @@ class QLearningVisualizer:
         )
         params_line1 = (
             f"alpha={self.agent.alpha:.2f} · gamma={self.agent.gamma:.2f} · "
-            f"seed={self.agent.seed} · speed={self.episodes_per_frame}x"
+            f"graine={self.agent.seed} · vitesse={self.episodes_per_frame}x"
         )
         params_line2 = (
-            f"Duration: {self.agent.training_duration_ms:.1f} ms · "
-            f"Failed: {self.agent.failed_episodes} · Goal P{self.env.goal}"
+            f"Durée : {self.agent.training_duration_ms:.1f} ms · "
+            f"Échecs : {self.agent.failed_episodes} · Cible P{self.env.goal}"
         )
         self.screen.blit(self.font_nums.render(params_line1, True, COLOR_MUTED), (self.panel_x + 18, foot_y + 12))
         self.screen.blit(self.font_nums.render(params_line2, True, COLOR_MUTED), (self.panel_x + 18, foot_y + 32))
 
     def draw(self) -> None:
-        """Effectue le rendu complet d'une frame."""
+        """Effectue le rendu complet d'une image de l'interface."""
         self.screen.fill(COLOR_BG)
         mouse_pos = pygame.mouse.get_pos()
 
         grid_title = self.font_title.render("Environnement 10×10 — Q-Learning", True, COLOR_TEXT)
         self.screen.blit(grid_title, (GRID_ORIGIN_X, 24))
         grid_sub = self.font_subtitle.render(
-            f"Q(s,a) <- Q(s,a) + α[R + γ max Q(s',a') - Q(s,a)] · Start P{self.env.start} -> Goal P{self.env.goal}",
+            f"Q(s,a) <- Q(s,a) + α[R + γ max Q(s',a') - Q(s,a)] · Départ P{self.env.start} -> Arrivée P{self.env.goal}",
             True,
             COLOR_MUTED,
         )
@@ -788,7 +823,7 @@ class QLearningVisualizer:
         pygame.display.flip()
 
     def run(self) -> None:
-        """Boucle principale de l'application Pygame."""
+        """Boucle événementielle principale de l'application Pygame (60 FPS)."""
         running = True
         while running:
             for event in pygame.event.get():

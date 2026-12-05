@@ -1,3 +1,16 @@
+/**
+ * Module qLearningEngine.ts
+ * Moteur TypeScript complet de planification autonome sur grille 10x10 par Q-Learning.
+ *
+ * Parité algorithmique avec le moteur Python (`environment.py` et `q_learning.py`) :
+ * - Grille discrète 10x10 (100 états) et 4 actions directionnelles (H, B, G, D).
+ * - Règles de récompense du professeur :
+ *     - Obstacle ou hors grille : -10.0
+ *     - Cellule libre : 1 / distance euclidienne(P, G)
+ *     - Objectif terminal G : +10.0 (évite 1 / 0)
+ * - Équation de Bellman : Q(s,a) <- Q(s,a) + alpha * [R + gamma * max Q(s',a') - Q(s,a)].
+ */
+
 export type Position = [number, number];
 
 export type Action = 'H' | 'B' | 'G' | 'D';
@@ -6,6 +19,7 @@ export const GRID_SIZE = 10;
 export const START_POS: Position = [0, 0];
 export const GOAL_POS: Position = [9, 9];
 
+/** Coordonnées exactes des 6 obstacles définis dans MiniProjet.pdf. */
 export const DEFAULT_OBSTACLES: Position[] = [
   [0, 5],
   [0, 6],
@@ -15,12 +29,14 @@ export const DEFAULT_OBSTACLES: Position[] = [
   [6, 6],
 ];
 
+/** Positions par défaut des fraises bonus optionnelles (désactivées par défaut). */
 export const DEFAULT_STRAWBERRIES: Position[] = [
   [2, 4],
   [5, 2],
   [7, 8],
 ];
 
+/** Trajectoire de référence optimale en 18 déplacements sur l'environnement du professeur. */
 export const PROFESSOR_REFERENCE_PATH: Position[] = [
   [0, 0], [1, 0], [2, 0], [2, 1], [2, 2], [3, 2], [4, 2], [4, 3], [4, 4],
   [5, 4], [6, 4], [7, 4], [7, 5], [7, 6], [8, 6], [8, 7], [8, 8], [9, 8], [9, 9],
@@ -28,13 +44,14 @@ export const PROFESSOR_REFERENCE_PATH: Position[] = [
 
 export type MazePresetKey = 'default' | 'corridor' | 'double_wall' | 'chambers' | 'open';
 
+/** Configurations de labyrinthes prédéfinies disponibles dans l'éditeur. */
 export const MAZE_PRESETS: Record<MazePresetKey, { label: string; obstacles: Position[] }> = {
   default: {
-    label: 'Professor Default (6)',
+    label: 'Défaut du professeur (6)',
     obstacles: DEFAULT_OBSTACLES,
   },
   corridor: {
-    label: 'Zigzag Corridor',
+    label: 'Couloir en zigzag',
     obstacles: [
       [1, 0], [1, 1], [1, 2], [1, 3], [1, 4], [1, 5], [1, 6], [1, 7],
       [4, 2], [4, 3], [4, 4], [4, 5], [4, 6], [4, 7], [4, 8], [4, 9],
@@ -42,14 +59,14 @@ export const MAZE_PRESETS: Record<MazePresetKey, { label: string; obstacles: Pos
     ],
   },
   double_wall: {
-    label: 'Double Barrier',
+    label: 'Double barrière',
     obstacles: [
       [0, 3], [1, 3], [2, 3], [3, 3], [4, 3], [5, 3], [6, 3],
       [3, 6], [4, 6], [5, 6], [6, 6], [7, 6], [8, 6], [9, 6],
     ],
   },
   chambers: {
-    label: 'Offset Chambers',
+    label: 'Chambres décalées',
     obstacles: [
       [2, 2], [2, 3], [2, 4], [3, 2], [4, 2],
       [5, 5], [5, 6], [5, 7], [6, 5], [7, 5],
@@ -57,13 +74,15 @@ export const MAZE_PRESETS: Record<MazePresetKey, { label: string; obstacles: Pos
     ],
   },
   open: {
-    label: 'Open Grid (0)',
+    label: 'Grille ouverte (0)',
     obstacles: [],
   },
 };
 
+/** Liste ordonnée des 4 actions possibles : Haut (H), Bas (B), Gauche (G), Droite (D). */
 export const ACTIONS: Action[] = ['H', 'B', 'G', 'D'];
 
+/** Vecteurs de déplacement (dx, dy) où x = ligne et y = colonne. */
 export const ACTION_DELTAS: Record<Action, [number, number]> = {
   H: [-1, 0],
   B: [1, 0],
@@ -71,10 +90,12 @@ export const ACTION_DELTAS: Record<Action, [number, number]> = {
   D: [0, 1],
 };
 
+/** Retourne la clé unique 'x,y' correspondant à une coordonnée P(x, y). */
 export function posKey(pos: Position): string {
   return `${pos[0]},${pos[1]}`;
 }
 
+/** Déduit l'action orthogonale reliant deux cellules adjacentes `from` -> `to`. */
 export function inferActionBetween(from: Position, to: Position): Action | null {
   const dx = to[0] - from[0];
   const dy = to[1] - from[1];
@@ -85,6 +106,10 @@ export function inferActionBetween(from: Position, to: Position): Action | null 
   return null;
 }
 
+/**
+ * Construit un générateur pseudo-aléatoire reproductible (algorithme Mulberry32)
+ * lorsque `seed` est fourni, ou utilise Math.random() sinon.
+ */
 export function createSeededRng(seed: number | null): () => number {
   if (seed === null || Number.isNaN(seed)) {
     return () => Math.random();
@@ -109,6 +134,15 @@ export interface GridEnvironmentConfig {
   strawberriesEnabled?: boolean;
 }
 
+/**
+ * Classe modélisant l'environnement discret 10x10 pour le Q-Learning.
+ *
+ * Rôle et responsabilités :
+ * - Gérer le départ S, la destination G, les obstacles et les fraises bonus.
+ * - Exécuter les transitions `step(action)` tout en empêchant les collisions.
+ * - Calculer les récompenses euclidiennes conformément aux règles du sujet.
+ * - Vérifier l'accessibilité de la cible par parcours en largeur (BFS).
+ */
 export class GridEnvironment {
   readonly size: number;
   start: Position;
@@ -137,6 +171,7 @@ export class GridEnvironment {
     this.strawberryReward = opts.strawberryReward ?? 2.0;
     this.strawberries = new Set((opts.strawberries ?? DEFAULT_STRAWBERRIES).map(posKey));
 
+    // Garantit que ni S ni G ne sont bloqués ni recouverts par un bonus
     this.obstacles.delete(posKey(this.start));
     this.obstacles.delete(posKey(this.goal));
     this.strawberries.delete(posKey(this.start));
@@ -151,6 +186,7 @@ export class GridEnvironment {
     this.episodeBonusReward = 0;
   }
 
+  /** Crée une copie isolée et propre de l'environnement pour simuler sans effet de bord. */
   cloneClean(): GridEnvironment {
     const obsList: Position[] = Array.from(this.obstacles).map((k) => {
       const [x, y] = k.split(',').map(Number);
@@ -172,6 +208,7 @@ export class GridEnvironment {
     });
   }
 
+  /** Replace le robot sur la case de départ S et réinitialise le suivi de l'épisode. */
   reset(): Position {
     this.robotPos = [...this.start] as Position;
     this.collectedStrawberries = new Set<string>();
@@ -180,31 +217,38 @@ export class GridEnvironment {
     return this.robotPos;
   }
 
+  /** Vérifie si la coordonnée P(x, y) reste dans les limites [0, size-1]. */
   isInside(pos: Position): boolean {
     return pos[0] >= 0 && pos[0] < this.size && pos[1] >= 0 && pos[1] < this.size;
   }
 
+  /** Indique si la cellule P(x, y) contient un obstacle. */
   isObstacle(pos: Position): boolean {
     return this.obstacles.has(posKey(pos));
   }
 
+  /** Indique si la cellule P(x, y) correspond à la destination G. */
   isGoal(pos: Position): boolean {
     return pos[0] === this.goal[0] && pos[1] === this.goal[1];
   }
 
+  /** Indique si la cellule P(x, y) correspond au point de départ S. */
   isStart(pos: Position): boolean {
     return pos[0] === this.start[0] && pos[1] === this.start[1];
   }
 
+  /** Indique si la cellule contient une fraise bonus active. */
   isStrawberry(pos: Position): boolean {
     return this.strawberriesEnabled && this.strawberries.has(posKey(pos));
   }
 
+  /** Calcule la coordonnée voisine après application de l'action directionnelle. */
   getNextPosition(pos: Position, action: Action): Position {
     const [dx, dy] = ACTION_DELTAS[action];
     return [pos[0] + dx, pos[1] + dy];
   }
 
+  /** Retourne les actions sûres (dans la grille et sans obstacle) depuis `pos`. */
   getValidActions(pos: Position): Action[] {
     return ACTIONS.filter((action) => {
       const next = this.getNextPosition(pos, action);
@@ -212,6 +256,7 @@ export class GridEnvironment {
     });
   }
 
+  /** Compte le nombre d'obstacles adjacents évités autour de la cellule `pos`. */
   countAdjacentObstacles(pos: Position): number {
     let count = 0;
     for (const action of ACTIONS) {
@@ -223,6 +268,7 @@ export class GridEnvironment {
     return count;
   }
 
+  /** Vérifie par parcours en largeur (BFS) s'il existe au moins un chemin de S à G. */
   isGoalReachable(): boolean {
     const visited = new Set<string>([posKey(this.start)]);
     const queue: Position[] = [this.start];
@@ -243,10 +289,16 @@ export class GridEnvironment {
     return false;
   }
 
+  /** Calcule la distance euclidienne entre P(x, y) et l'objectif G. */
   distanceToGoal(pos: Position): number {
     return Math.hypot(pos[0] - this.goal[0], pos[1] - this.goal[1]);
   }
 
+  /**
+   * Calcule la récompense en fonction de la distance :
+   * Le robot reçoit une récompense positive lorsqu'il se rapproche de l'objectif.
+   * Les obstacles et sorties de grille sont pénalisés à -10 conformément au cahier des charges.
+   */
   computeReward(nextPos: Position): number {
     if (!this.isInside(nextPos) || this.isObstacle(nextPos)) {
       return -10.0;
@@ -257,6 +309,7 @@ export class GridEnvironment {
     return 1.0 / this.distanceToGoal(nextPos);
   }
 
+  /** Exécute une action dans l'environnement et retourne le nouvel état et la récompense. */
   step(action: Action): { nextPos: Position; reward: number; done: boolean; strawberryCollected: boolean } {
     const nextPos = this.getNextPosition(this.robotPos, action);
     let reward = this.computeReward(nextPos);
@@ -283,10 +336,12 @@ export class GridEnvironment {
     return { nextPos: this.robotPos, reward, done, strawberryCollected };
   }
 
+  /** Convertit P(x, y) en indice d'état scalaire dans [0, 99]. */
   stateToIndex(pos: Position): number {
     return pos[0] * this.size + pos[1];
   }
 
+  /** Convertit un indice scalaire [0, 99] en coordonnée P(x, y). */
   indexToState(index: number): Position {
     return [Math.floor(index / this.size), index % this.size];
   }
@@ -417,6 +472,10 @@ export interface QLearningConfig {
   seed?: number | null;
 }
 
+/**
+ * Calcule la politique gloutonne d'une cellule sans inventer de flèche pour
+ * les états encore vierges (toutes valeurs Q à 0).
+ */
 export function computeCellPolicy(
   env: GridEnvironment,
   qTable: number[][],
@@ -463,8 +522,8 @@ export function computeCellPolicy(
 }
 
 /**
- * Independent BFS solver returning a verified shortest valid path (minimum moves)
- * from env.start to env.goal without touching obstacles.
+ * Solveur indépendant par parcours en largeur (BFS) retournant un plus court
+ * chemin valide (nombre minimal de déplacements) sans toucher d'obstacle.
  */
 export function computeShortestValidPath(env: GridEnvironment): {
   path: Position[];
@@ -502,8 +561,8 @@ export function computeShortestValidPath(env: GridEnvironment): {
 }
 
 /**
- * Independently verifies whether a candidate path is valid, contiguous,
- * obstacle-free, reaches env.goal, and matches the BFS shortest length.
+ * Vérifie de manière indépendante si une trajectoire candidate est contiguë,
+ * sans collision d'obstacle, atteint `env.goal` et égale la borne optimale BFS.
  */
 export function evaluatePath(
   env: GridEnvironment,
@@ -584,8 +643,8 @@ export function evaluatePath(
 }
 
 /**
- * Builds a complete, replayable RobotJourney from a path and an immutable Q-table snapshot
- * without modifying the Q-table.
+ * Construit un objet `RobotJourney` rejouable pas à pas depuis une suite de
+ * positions et une Q-table figée, sans jamais modifier la Q-table réelle.
  */
 export function buildJourneyFromPath(
   env: GridEnvironment,
@@ -623,7 +682,7 @@ export function buildJourneyFromPath(
     const policy = computeCellPolicy(simEnv, qTable, from);
     const actionQValues: Partial<Record<Action, number>> = { ...policy.actionValues };
 
-    // Determine whether this move matched maxQ, tie-break, or exploratory deviation
+    // Détermine si ce mouvement correspond au max Q, à un départage ou à une exploration
     let decisionType: DecisionType = 'exploitation';
     if (!policy.hasLearned || policy.bestAction === null) {
       decisionType = 'exploration';
@@ -677,7 +736,7 @@ export function buildJourneyFromPath(
 
   return {
     id: options.id ?? `JRN-${Date.now()}`,
-    label: options.label ?? 'Learned Policy Journey',
+    label: options.label ?? 'Parcours de la politique apprise',
     source: options.source ?? 'learned_policy',
     episodeNumber: options.episodeNumber ?? null,
     steps,
@@ -696,6 +755,11 @@ export function buildJourneyFromPath(
   };
 }
 
+/**
+ * Agent d'apprentissage par renforcement Q-Learning avec Q-table 100x4.
+ * Implémente l'équation de Bellman avec taux alpha, décroissance d'epsilon,
+ * historique d'épisodes, détection des boucles et enregistrement des parcours.
+ */
 export class QLearningAgent {
   env: GridEnvironment;
   alpha: number;
@@ -770,6 +834,7 @@ export class QLearningAgent {
     return this.currentEpisode === 0 ? 0 : this.totalRewardSum / this.currentEpisode;
   }
 
+  /** Remet à zéro la Q-table, le générateur aléatoire, les métriques et l'environnement. */
   reset(seed?: number | null): void {
     if (seed !== undefined) {
       this.seed = seed;
@@ -797,12 +862,18 @@ export class QLearningAgent {
     this.lastVisitedCells = new Set<string>(this.env.visitedCells);
   }
 
+  /** Lit la valeur Q(state, action) dans la Q-table. */
   getQValue(state: Position, action: Action): number {
     const stateIdx = this.env.stateToIndex(state);
     const actionIdx = ACTIONS.indexOf(action);
     return this.qTable[stateIdx][actionIdx];
   }
 
+  /**
+   * Sélectionne une action selon la stratégie epsilon-greedy :
+   * - Exploration aléatoire avec probabilité epsilon.
+   * - Exploitation de l'action de plus grande valeur Q (avec départage géométrique).
+   */
   chooseAction(
     state: Position,
     validActions: Action[],
@@ -845,6 +916,11 @@ export class QLearningAgent {
     };
   }
 
+  /**
+   * Applique la règle de mise à jour de Bellman :
+   * Q(s, a) <- Q(s, a) + alpha * [R + gamma * max Q(s', a') - Q(s, a)].
+   * L'état terminal G possède une valeur future nulle : max Q(G, a') = 0.
+   */
   updateQValue(state: Position, action: Action, reward: number, nextState: Position): number {
     const stateIdx = this.env.stateToIndex(state);
     const actionIdx = ACTIONS.indexOf(action);
@@ -862,6 +938,7 @@ export class QLearningAgent {
     return Math.abs(newQ - oldQ);
   }
 
+  /** Exécute un épisode complet d'apprentissage et enregistre ses métriques et son parcours. */
   runOneEpisode(): { steps: number; reachedGoal: boolean; metrics: EpisodeMetrics } {
     const t0 = performance.now();
     let state = this.env.reset();
@@ -947,7 +1024,7 @@ export class QLearningAgent {
 
     this.lastTrainingEpisodeJourney = {
       id: `EP-${this.currentEpisode}`,
-      label: `Training Episode #${this.currentEpisode}`,
+      label: `Épisode d'entraînement #${this.currentEpisode}`,
       source: 'training_episode',
       episodeNumber: this.currentEpisode,
       steps: journeySteps,
@@ -997,7 +1074,7 @@ export class QLearningAgent {
 
     if (this.currentEpisode >= this.numEpisodes) {
       if (!this.env.isGoalReachable()) {
-        this.trainingFinished = true;
+        this.training_finished_guard();
       } else {
         const check = this.extractLearnedPath();
         if (check.isValid || this.currentEpisode >= this.numEpisodes * 4) {
@@ -1011,6 +1088,11 @@ export class QLearningAgent {
     return { steps, reachedGoal, metrics };
   }
 
+  private training_finished_guard(): void {
+    this.trainingFinished = true;
+  }
+
+  /** Construit une trace `RobotJourney` immuable de la trajectoire apprise sans modifier la Q-table. */
   recordLearnedJourney(): RobotJourney | null {
     const t0 = performance.now();
     const res = this.extractLearnedPath();
@@ -1020,13 +1102,17 @@ export class QLearningAgent {
     const durationMs = Math.max(0.01, performance.now() - t0);
     return buildJourneyFromPath(this.env, this.qTable, res.path, {
       id: `LEARNED-EP${this.currentEpisode}`,
-      label: `Learned Policy Journey (Ep ${this.currentEpisode})`,
+      label: `Trajectoire apprise (Épisode ${this.currentEpisode})`,
       source: 'learned_policy',
       episodeNumber: this.currentEpisode,
       durationMs,
     });
   }
 
+  /**
+   * Extrait une trajectoire sans boucle entre `start` et `goal` en explorant
+   * les transitions positives par valeur Q décroissante avec retour arrière anti-cycle.
+   */
   extractLearnedPath(): PathExtractionResult {
     const start: Position = [...this.env.start] as Position;
     const goal: Position = [...this.env.goal] as Position;
@@ -1034,7 +1120,7 @@ export class QLearningAgent {
       return {
         path: [start],
         isValid: false,
-        message: `Goal P(${goal[0]},${goal[1]}) is unreachable from P(${start[0]},${start[1]}).`,
+        message: `La destination P(${goal[0]},${goal[1]}) est inaccessible depuis P(${start[0]},${start[1]}).`,
       };
     }
 
@@ -1046,7 +1132,7 @@ export class QLearningAgent {
       return {
         path: [start],
         isValid: false,
-        message: 'No valid path learned yet. Run training episodes first.',
+        message: "Aucun chemin valide appris pour le moment. Lancez d'abord l'entraînement.",
       };
     }
 
@@ -1090,12 +1176,12 @@ export class QLearningAgent {
         return {
           path,
           isValid: true,
-          message: `Optimal path extracted in ${path.length - 1} moves.`,
+          message: `Trajectoire valide extraite en ${path.length - 1} mouvements.`,
         };
       }
 
       const candidates = stack[stack.length - 1];
-      let nextPos: Position | undefined;
+      let nextPos: OptionalPosition | undefined;
       while (candidates.length > 0) {
         const cand = candidates.shift()!;
         const key = posKey(cand);
@@ -1112,7 +1198,7 @@ export class QLearningAgent {
           return {
             path,
             isValid: true,
-            message: `Valid path found (${path.length - 1} moves).`,
+            message: `Trajectoire valide trouvée (${path.length - 1} mouvements).`,
           };
         }
         stack.push(rankedUnvisitedNeighbors(nextPos));
@@ -1127,7 +1213,9 @@ export class QLearningAgent {
     return {
       path: [start],
       isValid: false,
-      message: 'No loop-free path to goal has converged in the Q-table yet.',
+      message: "Aucune trajectoire sans boucle vers l'objectif n'a encore convergé dans la Q-table.",
     };
   }
 }
+
+type OptionalPosition = Position;
